@@ -13,7 +13,7 @@ import { defaultNavPrefs, parseNavPrefs, serializeNavPrefs, type NavPrefs } from
 const STORAGE_KEY = "marketdesk:nav-tabs";
 const CHANGED_EVENT = "marketdesk:nav-tabs-changed";
 
-/** The sidebar takes over from the phone's tab bar at this width (Tailwind's `lg`). */
+/** The desktop's top bar takes over from the phone's tab bar at this width (Tailwind's `lg`). */
 export const DESKTOP_NAV_QUERY = "(min-width: 1024px)";
 
 /** What was saved this load, for when storage can't be read back. */

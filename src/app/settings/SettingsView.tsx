@@ -187,7 +187,7 @@ export default function SettingsView() {
       <section id="tabs" className={`${sectionClass} scroll-mt-4`}>
         <h2 className="text-sm font-medium">Tabs</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Choose which pages show in the sidebar (and on a phone&apos;s bottom bar and More list), and in what order.
+          Choose which pages show in the top bar (and on a phone&apos;s bottom bar), and in what order. The rest sit under More.
         </p>
         <div className="mt-4">
           <NavTabsEditor />

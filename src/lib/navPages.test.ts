@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isOnPage, morePages, NAV_PAGES, pageTitle, SECONDARY_GROUP_START, SETTINGS_PAGE, TAB_BAR } from "@/lib/navPages";
+import { isOnPage, morePages, NAV_GROUPS, NAV_PAGES, navGroup, pageTitle, SETTINGS_PAGE, TAB_BAR, TOP_BAR_SLOTS } from "@/lib/navPages";
 
 describe("which page is open", () => {
   it("matches the home page only exactly - every path starts with a slash", () => {
@@ -39,7 +39,14 @@ describe("the phone's top bar and tab bar", () => {
     assert.ok(more.includes("/entries") && more.includes("/notes") && more.includes("/"));
   });
 
-  it("keeps Notes and Logs as the secondary group the sidebar splits off", () => {
-    assert.deepEqual(NAV_PAGES.slice(SECONDARY_GROUP_START).map((p) => p.href), ["/notes", "/logs"]);
+  it("opens with the five tabs checked through the day, so they are the desktop's top bar", () => {
+    assert.equal(TOP_BAR_SLOTS, 5);
+    assert.deepEqual(NAV_PAGES.slice(0, TOP_BAR_SLOTS).map((p) => p.href), ["/dashboard", "/commodities", "/portfolio", "/watchlist", "/heatmap"]);
+  });
+
+  it("puts every page in one of the groups More sets out, and Settings with the tools", () => {
+    for (const page of NAV_PAGES) assert.ok(NAV_GROUPS.includes(navGroup(page.href)), page.href);
+    assert.equal(navGroup("/settings"), "Tools");
+    assert.deepEqual(NAV_PAGES.filter((p) => navGroup(p.href) === "Tools").map((p) => p.href), ["/links", "/notes", "/logs"]);
   });
 });

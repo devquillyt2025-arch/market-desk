@@ -1,5 +1,5 @@
 /**
- * Icons for the pages in lib/navPages.ts, for the sidebar, the phone's tab bar and More sheet, and the tab editor. Which pages each
+ * Icons for the pages in lib/navPages.ts, for the desktop's top bar and More panel, the phone's tab bar and More sheet, and the tab editor. Which pages each
  * of those shows, and in what order, is the device's choice (lib/navPrefs.ts).
  */
 

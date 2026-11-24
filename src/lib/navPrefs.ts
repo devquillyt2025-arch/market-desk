@@ -1,6 +1,6 @@
 /**
- * Which pages a device's navigation shows, and in what order - pure, no React. The sidebar lists them top to bottom; on a phone the
- * first four are the bottom bar and the rest sit under "More". The choice is a per-device convenience, kept in localStorage like the
+ * Which pages a device's navigation shows, and in what order - pure, no React. On a desktop the first five are the top bar and on a
+ * phone the first four are the bottom bar; the rest sit under "More". The choice is a per-device convenience, kept in localStorage like the
  * ticker list and the insight-tab switches; it never goes to Supabase, so there is nothing to migrate.
  *
  * A page is only ever hidden from the nav: it still opens from a link or the address bar. Settings is never in the list - it is
@@ -10,12 +10,15 @@
  */
 
 import {
-  isSecondaryPage,
+  NAV_GROUPS,
   NAV_PAGES,
+  navGroup,
   navPage,
   TAB_BAR,
   TAB_BAR_SLOTS,
   tabBarPage,
+  TOP_BAR_SLOTS,
+  type NavGroup,
   type NavPage,
 } from "@/lib/navPages";
 
@@ -30,7 +33,7 @@ const ALL: readonly string[] = NAV_PAGES.map((page) => page.href);
 const KNOWN = new Set(ALL);
 const ON_BAR = new Set(TAB_BAR.map((tab) => tab.href));
 
-/** The sidebar's default order. */
+/** A desktop's default order. */
 export const DESKTOP_NAV_ORDER: readonly string[] = ALL;
 /** A phone's default: the four bar tabs first (so a first edit starts from what the bar already shows), then More in its usual order. */
 export const PHONE_NAV_ORDER: readonly string[] = [...TAB_BAR.map((tab) => tab.href), ...ALL.filter((href) => !ON_BAR.has(href))];
@@ -107,7 +110,17 @@ export function morePagesFor(prefs: NavPrefs | null): NavPage[] {
   return shownPages(prefs).filter((page) => !onBar.has(page.href));
 }
 
-/** Whether the sidebar draws a divider above `pages[index]`: wherever the list passes between Notes/Logs and the rest. */
-export function dividerBefore(pages: readonly NavPage[], index: number): boolean {
-  return index > 0 && isSecondaryPage(pages[index].href) !== isSecondaryPage(pages[index - 1].href);
+/** A desktop's top bar: the first five pages shown (fewer if fewer are), each with its full name - the bar picks the short one where it is tight. */
+export function topBarPages(prefs: NavPrefs | null): NavPage[] {
+  return shownPages(prefs).slice(0, TOP_BAR_SLOTS);
+}
+
+/** What the desktop's "More" lists: every page shown that isn't on the top bar (Settings is added by the menu itself). */
+export function topBarMorePages(prefs: NavPrefs | null): NavPage[] {
+  return shownPages(prefs).slice(TOP_BAR_SLOTS);
+}
+
+/** Sets pages out under their group headings, in the order of NAV_GROUPS and the pages' own order within each; empty groups are left out. */
+export function groupPages<T extends { href: string }>(pages: readonly T[]): { group: NavGroup; pages: T[] }[] {
+  return NAV_GROUPS.map((group) => ({ group, pages: pages.filter((page) => navGroup(page.href) === group) })).filter((entry) => entry.pages.length > 0);
 }

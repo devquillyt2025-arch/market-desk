@@ -2,11 +2,11 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
+import DesktopNav from "@/components/DesktopNav";
 import GlobalMarketsBar from "@/components/GlobalMarketsBar";
 import { GlobalMarketsProvider } from "@/components/GlobalMarketsProvider";
 import { MobileTabBar, MobileTopBar } from "@/components/MobileChrome";
 import MotionProvider from "@/components/MotionProvider";
-import Sidebar from "@/components/Sidebar";
 import ToastHost from "@/components/ToastHost";
 import { getSiteUrl } from "@/lib/siteUrl";
 
@@ -84,7 +84,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
         </Script>
-        {/* First tab stop on every page: jumps past the 12 sidebar links straight to the content. */}
+        {/* First tab stop on every page: jumps past the navigation straight to the content. */}
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[600] focus:rounded-lg focus:bg-accent-solid focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-foreground print:hidden"
@@ -98,21 +98,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               Phone (under 1024px): an app screen - a column exactly as tall as the visible screen (dvh follows the browser's
               toolbar), with the top bar, the ticker and the tab bar fixed and only <main> scrolling between them. Nothing
               jumps when the browser's own toolbar slides away, and scrolling stays inside the content. Desktop: the page
-              scrolls as a whole beside the sidebar, as it always did. Printing drops all of it.
+              scrolls as a whole under the navigation bar (and the ticker, which sticks beneath it) and uses the whole width of the
+              window, up to 120rem. Printing drops all of it.
             */}
-            <div className="flex h-dvh flex-col overflow-hidden lg:h-auto lg:min-h-screen lg:flex-row lg:overflow-visible print:h-auto print:overflow-visible">
-              <div className="print:hidden">
-                <Sidebar />
-              </div>
+            <div className="flex h-dvh flex-col overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible print:h-auto print:overflow-visible">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <DesktopNav />
                 <MobileTopBar />
                 <GlobalMarketsBar />
                 <main
                   id="main-content"
                   tabIndex={-1}
-                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto overscroll-contain pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-4 sm:px-6 sm:pt-6 lg:overflow-visible lg:px-10 lg:py-10 print:overflow-visible print:p-0"
+                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto overscroll-contain pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-4 sm:px-6 sm:pt-6 lg:overflow-visible lg:px-8 lg:py-6 print:overflow-visible print:p-0"
                 >
-                  <div className="mx-auto w-full max-w-6xl pb-6 lg:pb-0 print:max-w-none print:pb-0">{children}</div>
+                  <div className="mx-auto w-full max-w-[120rem] pb-6 lg:pb-0 print:max-w-none print:pb-0">{children}</div>
                 </main>
                 <MobileTabBar />
               </div>

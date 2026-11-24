@@ -5,7 +5,7 @@ import { NAV_PAGES, SETTINGS_PAGE, TAB_BAR } from "@/lib/navPages";
 import {
   defaultNavPrefs,
   DESKTOP_NAV_ORDER,
-  dividerBefore,
+  groupPages,
   isDefaultNavPrefs,
   morePagesFor,
   moveNavPage,
@@ -15,6 +15,8 @@ import {
   shownPages,
   tabBarPages,
   toggleNavPage,
+  topBarMorePages,
+  topBarPages,
   type NavPrefs,
 } from "@/lib/navPrefs";
 
@@ -167,23 +169,52 @@ describe("the phone's bar and More", () => {
   });
 });
 
-describe("the sidebar's dividers", () => {
-  const dividers = (pages: readonly { href: string }[]) => pages.flatMap((p, i) => (dividerBefore(pages as never, i) ? [p.href] : []));
-
-  it("is one, above Notes, in the app's own order", () => {
-    assert.deepEqual(dividers(shownPages(null)), ["/notes"]);
+describe("a desktop's top bar", () => {
+  it("is the five tabs checked through the day until the device chooses, and More holds every other page", () => {
+    assert.deepEqual(hrefs(topBarPages(null)), ["/dashboard", "/commodities", "/portfolio", "/watchlist", "/heatmap"]);
+    assert.equal(topBarPages(null).length + topBarMorePages(null).length, ALL.length);
   });
 
-  it("follows Notes and Logs wherever they are put", () => {
-    const front = moveNavPage(moveNavPage(defaultNavPrefs(false), "/logs", 0), "/notes", 0);
-    assert.deepEqual(dividers(shownPages(front)), ["/dashboard"]);
+  it("takes the first five shown of the device's own order, hidden pages skipped", () => {
+    const prefs = toggleNavPage(moveNavPage(defaultNavPrefs(false), "/reports", 0), "/dashboard");
+    assert.deepEqual(hrefs(topBarPages(prefs)), ["/reports", "/commodities", "/portfolio", "/watchlist", "/heatmap"]);
+    assert.ok(!hrefs(topBarMorePages(prefs)).includes("/dashboard"));
   });
 
-  it("has none when only one group is left, or the list is empty", () => {
-    const onlyMain = { order: ALL, hidden: ["/notes", "/logs"] };
-    assert.deepEqual(dividers(shownPages(onlyMain)), []);
-    const onlySecondary = { order: ALL, hidden: ALL.filter((h) => h !== "/notes" && h !== "/logs") };
-    assert.deepEqual(dividers(shownPages(onlySecondary)), []);
-    assert.equal(dividerBefore([], 0), false);
+  it("lists every shown page once, on the bar or under More", () => {
+    const prefs = toggleNavPage(defaultNavPrefs(false), "/logs");
+    const bar = hrefs(topBarPages(prefs));
+    const more = hrefs(topBarMorePages(prefs));
+    assert.equal(bar.length + more.length, ALL.length - 1);
+    assert.equal(new Set([...bar, ...more]).size, bar.length + more.length);
+  });
+
+  it("holds fewer than five when fewer are shown, and More is then empty", () => {
+    const prefs: NavPrefs = { order: ALL, hidden: ALL.filter((h) => h !== "/reports" && h !== "/heatmap") };
+    assert.deepEqual(hrefs(topBarPages(prefs)), ["/heatmap", "/reports"]);
+    assert.deepEqual(topBarMorePages(prefs), []);
+  });
+});
+
+describe("More's groups", () => {
+  it("sets the pages out under Markets, Trade, Review and Tools, each page once and in its own order", () => {
+    const groups = groupPages(topBarMorePages(null));
+    assert.deepEqual(groups.map((g) => g.group), ["Trade", "Review", "Tools"]);
+    assert.deepEqual(hrefs(groups[0].pages), ["/", "/paper-trade", "/analysis"]);
+    assert.deepEqual(hrefs(groups[1].pages), ["/entries", "/reports", "/payment"]);
+    assert.deepEqual(hrefs(groups[2].pages), ["/links", "/notes", "/logs"]);
+  });
+
+  it("brings a group back when its pages are moved off the bar, and drops one that has none left", () => {
+    const prefs = moveNavPage(defaultNavPrefs(false), "/dashboard", 9);
+    assert.deepEqual(groupPages(topBarMorePages(prefs)).map((g) => g.group), ["Markets", "Trade", "Review", "Tools"]);
+    const onlyNotes = { order: ALL, hidden: ALL.filter((h) => h !== "/notes") };
+    assert.deepEqual(groupPages(shownPages(onlyNotes)).map((g) => g.group), ["Tools"]);
+    assert.deepEqual(groupPages([]), []);
+  });
+
+  it("keeps extra fields on the pages it is given (the menu hands it icons)", () => {
+    const [{ pages }] = groupPages([{ href: "/notes", tag: 7 }]);
+    assert.deepEqual(pages, [{ href: "/notes", tag: 7 }]);
   });
 });

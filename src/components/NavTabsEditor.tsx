@@ -3,7 +3,7 @@
 /**
  * The list for choosing the navigation tabs: every page, in the order this device wants, each with a switch to show or hide it and
  * a grip to move it (drag it, or focus it and use the arrow keys). Each change is saved at once, on this device (see useNavPrefs).
- * Used inside the pop-up the sidebar's pencil opens and inline on the Settings page.
+ * Used inside the pop-up that More's "Choose tabs" opens and inline on the Settings page.
  */
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import { GripVerticalIcon } from "@/components/icons";
 import { withIcon } from "@/components/navLinks";
 import Switch from "@/components/Switch";
-import { navPage, TAB_BAR_SLOTS } from "@/lib/navPages";
+import { navPage, TAB_BAR_SLOTS, TOP_BAR_SLOTS } from "@/lib/navPages";
 import { defaultNavPrefs, isDefaultNavPrefs, moveNavPage, shownPages, toggleNavPage } from "@/lib/navPrefs";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { DESKTOP_NAV_QUERY, useNavPrefs } from "@/lib/useNavPrefs";
@@ -81,7 +81,7 @@ export default function NavTabsEditor() {
 
   const hidden = new Set(current.hidden);
   const shown = shownPages(current);
-  const onBar = new Set(shown.slice(0, TAB_BAR_SLOTS).map((page) => page.href));
+  const onBar = new Set(shown.slice(0, wide ? TOP_BAR_SLOTS : TAB_BAR_SLOTS).map((page) => page.href));
   const rows = current.order.flatMap((href) => navPage(href) ?? []);
 
   return (
@@ -101,7 +101,7 @@ export default function NavTabsEditor() {
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         Switch a tab off to hide it. Drag a grip to reorder, or focus one and use the arrow keys.
-        {!wide && " The first four shown are the bottom bar; the rest are under More."}
+        {wide ? " The first five shown are the top bar; the rest are under More." : " The first four shown are the bottom bar; the rest are under More."}
       </p>
 
       <ul ref={listRef} aria-describedby={`${id}-count`} className="mt-3 grid gap-1">
@@ -134,8 +134,8 @@ export default function NavTabsEditor() {
               <span id={labelId} className={`min-w-0 flex-1 truncate text-sm font-medium ${off ? "text-muted-foreground" : "text-foreground"}`}>
                 {page.label}
               </span>
-              {!wide && !off && onBar.has(page.href) && (
-                <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">Bar</span>
+              {!off && onBar.has(page.href) && (
+                <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">{wide ? "Top bar" : "Bar"}</span>
               )}
               <Switch checked={!off} onChange={() => save((now) => toggleNavPage(now, page.href))} labelledBy={labelId} />
             </li>

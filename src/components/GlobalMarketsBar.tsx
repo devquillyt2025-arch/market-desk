@@ -103,10 +103,11 @@ function Bar() {
     <section
       ref={barRef}
       aria-label="Global market prices"
-      // top-0 on phones too: the mobile header scrolls away (its sticky wrapper is only as tall as itself), so there is nothing to tuck under.
-      className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur print:hidden"
+      // top-0 on phones: the mobile header scrolls away (its sticky wrapper is only as tall as itself), so there is nothing to tuck under.
+      // On a desktop it sticks under the navigation bar (3rem tall, z-30).
+      className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur lg:top-12 lg:z-20 print:hidden"
     >
-      <div className="flex items-center gap-2 px-4 py-1.5 text-xs sm:gap-3 sm:px-6 lg:px-10">
+      <div className="mx-auto flex w-full max-w-[120rem] items-center gap-2 px-4 py-1.5 text-xs sm:gap-3 sm:px-6 lg:px-8">
         <div className="flex shrink-0 items-center gap-2" title={[status, syncNote].filter(Boolean).join("\n")}>
           <span aria-hidden="true" className="relative flex size-2">
             {/* One ring each time a sync lands (the key restarts it) - the sign the numbers are being refreshed. */}

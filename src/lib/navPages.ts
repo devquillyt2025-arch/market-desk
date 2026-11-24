@@ -1,9 +1,9 @@
 /**
- * The app's pages, in one place (no icons, so it is plain logic): the desktop sidebar lists them and the phone's tab bar shows the
- * first few and puts the rest under "More". This is the *default* list and order - navPrefs.ts lets each device hide pages and
- * reorder them. The Dashboard heads the sidebar; Live Portfolio, Watchlist, Heatmap and Important Links come next - the tabs checked most often through the day -
- * followed by the workflow tabs (Brokerage, Paper Trade, Analysis, Trade Entries, Reports, Payment). Notes and Logs are reference
- * utilities, so they sit in their own group after a divider (SECONDARY_GROUP_START).
+ * The app's pages, in one place (no icons, so it is plain logic): a desktop's top bar shows the first five and a phone's tab bar the
+ * first four, and both put the rest under "More". This is the *default* list and order - navPrefs.ts lets each device hide pages and
+ * reorder them. The first five are the tabs checked most often through the day (Dashboard, Commodities, Live Portfolio, Watchlist,
+ * Heatmap); Important Links and the workflow tabs follow (Brokerage, Paper Trade, Analysis, Trade Entries, Reports, Payment), then
+ * the reference utilities Notes and Logs. "More" sets them out in groups (NAV_GROUPS).
  */
 
 export type NavPage = {
@@ -33,8 +33,28 @@ export const NAV_PAGES: readonly NavPage[] = [
 /** Pinned apart from the list - settings isn't a workflow tab, and is never hidden (it is how the list is edited). */
 export const SETTINGS_PAGE: NavPage = { href: "/settings", label: "Settings" };
 
-/** Everything from this index on (Notes/Logs) of the default order is the "secondary" group, set apart by a divider. */
-export const SECONDARY_GROUP_START = 12;
+/** The headings "More" sets its pages out under, in this order. A group with nothing in it (every page on the bar, or hidden) is left out. */
+export const NAV_GROUPS = ["Markets", "Trade", "Review", "Tools"] as const;
+export type NavGroup = (typeof NAV_GROUPS)[number];
+
+const GROUP_OF: Readonly<Record<string, NavGroup>> = {
+  "/dashboard": "Markets",
+  "/commodities": "Markets",
+  "/portfolio": "Markets",
+  "/watchlist": "Markets",
+  "/heatmap": "Markets",
+  "/": "Trade",
+  "/paper-trade": "Trade",
+  "/analysis": "Trade",
+  "/entries": "Review",
+  "/reports": "Review",
+  "/payment": "Review",
+};
+
+/** The group a page sits in under "More": the reference utilities (Links, Notes, Logs) and Settings are Tools. */
+export function navGroup(href: string): NavGroup {
+  return GROUP_OF[href] ?? "Tools";
+}
 
 const BY_HREF = new Map<string, NavPage>(NAV_PAGES.map((page) => [page.href, page]));
 
@@ -43,10 +63,8 @@ export function navPage(href: string): NavPage | undefined {
   return BY_HREF.get(href);
 }
 
-/** Notes and Logs - the sidebar draws a divider wherever the list passes between these and the rest. */
-export function isSecondaryPage(href: string): boolean {
-  return NAV_PAGES.slice(SECONDARY_GROUP_START).some((page) => page.href === href);
-}
+/** How many pages a desktop's top bar holds, besides "More". */
+export const TOP_BAR_SLOTS = 5;
 
 /** How many pages the phone's tab bar holds, besides "More". */
 export const TAB_BAR_SLOTS = 4;

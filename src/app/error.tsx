@@ -22,7 +22,7 @@ export default function Error({
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Something went wrong</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          An unexpected error occurred. You can try again, or use the sidebar to head elsewhere.
+          An unexpected error occurred. You can try again, or use the menu to head elsewhere.
         </p>
       </div>
       <button

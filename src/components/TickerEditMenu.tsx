@@ -142,7 +142,7 @@ export default function TickerEditMenu({ prefs, save }: { prefs: TickerPrefs; sa
           aria-labelledby={`${panelId}-title`}
           tabIndex={-1}
           // Hangs from the strip (the nearest positioned ancestor), right-aligned to its padding, so it never runs off the left of a phone.
-          className="absolute right-4 top-full z-50 mt-1.5 flex max-h-[min(80vh,42rem)] w-[36rem] max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-card text-sm shadow-lg outline-none sm:right-6 lg:right-10"
+          className="absolute right-4 top-full z-50 mt-1.5 flex max-h-[min(80vh,42rem)] w-[36rem] max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-border bg-card text-sm shadow-lg outline-none sm:right-6 lg:right-8"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <h2 id={`${panelId}-title`} className="text-sm font-semibold text-foreground">
