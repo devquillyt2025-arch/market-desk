@@ -535,7 +535,7 @@ export default function PortfolioView() {
       )}
 
       {showInsights && (
-        <div ref={insightsRef} className="scroll-mt-4">
+        <div ref={insightsRef} className="scroll-mt-4 lg:scroll-mt-28">
           <PortfolioInsights
             tab={insightsTab}
             onTabChange={setInsightsTab}

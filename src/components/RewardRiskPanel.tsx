@@ -372,7 +372,7 @@ function PanelBody({ rows, chains, nowMs, paused }: { rows: PortfolioRow[]; chai
 
       {/* The working */}
       {selected && (
-        <div ref={detailRef} className="scroll-mt-4">
+        <div ref={detailRef} className="scroll-mt-4 lg:scroll-mt-28">
           <Reveal index={3}>
             <MoveDetail
               key={selected.move.action.id}
