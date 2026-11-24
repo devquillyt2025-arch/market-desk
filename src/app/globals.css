@@ -77,6 +77,9 @@
 
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* A full-HD window and wider: the Dashboard sets its three bands side by side, and card grids add a column. (Tailwind's 2xl is 96rem.) */
+  --breakpoint-3xl: 116rem;
 }
 
 @media (prefers-color-scheme: dark) {

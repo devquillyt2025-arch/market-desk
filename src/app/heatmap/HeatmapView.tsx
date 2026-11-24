@@ -357,7 +357,7 @@ export default function HeatmapView() {
             No prices came back for {isCommodities ? "the commodities" : "this index"} yet.
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 3xl:grid-cols-8">
             {tiles.map(({ symbol, stock, quote }) =>
               stock ? <StockTile key={symbol} stock={stock} quote={quote} band={band} /> : <CommodityTile key={symbol} symbol={symbol} quote={quote} band={band} />,
             )}

@@ -85,7 +85,7 @@ export default function NavTabsEditor() {
   const rows = current.order.flatMap((href) => navPage(href) ?? []);
 
   return (
-    <div>
+    <div className="@container">
       <div className="flex items-center justify-between gap-3">
         <p id={`${id}-count`} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {shown.length} of {rows.length} shown
@@ -104,7 +104,7 @@ export default function NavTabsEditor() {
         {wide ? " The first five shown are the top bar; the rest are under More." : " The first four shown are the bottom bar; the rest are under More."}
       </p>
 
-      <ul ref={listRef} aria-describedby={`${id}-count`} className="mt-3 grid gap-1">
+      <ul ref={listRef} aria-describedby={`${id}-count`} className="mt-3 grid gap-1 @min-[34rem]:grid-cols-2 @min-[34rem]:gap-x-3">
         {rows.map((page) => {
           const { icon: Icon } = withIcon(page);
           const off = hidden.has(page.href);

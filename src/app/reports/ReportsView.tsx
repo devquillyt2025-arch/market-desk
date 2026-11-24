@@ -523,12 +523,13 @@ export default function ReportsView() {
         )}
 
         {filtered && filtered.length > 0 && (
-          <>
+          // Full-HD width and up: the charts sit two across (the Performance tiles run the whole width, six to a row).
+          <div className="grid gap-6 3xl:grid-cols-2 3xl:items-start">
             {summary && (
-              <section className="rounded-xl border border-border bg-background p-4 sm:p-5">
+              <section className="rounded-xl border border-border bg-background p-4 sm:p-5 3xl:col-span-2">
                 <h2 className="text-sm font-medium">Performance</h2>
-                {/* Four tiles across, three rows: the headline figures first, then the trade-level ones. */}
-                <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {/* Four tiles across, three rows: the headline figures first, then the trade-level ones (six across, two rows, on a wide window). */}
+                <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4 3xl:grid-cols-6">
                   {statTiles?.map((stat) => (
                     <div key={stat.label} className="rounded-lg border border-border bg-card p-3">
                       <dt className="text-sm text-muted-foreground">{stat.label}</dt>
@@ -814,8 +815,7 @@ export default function ReportsView() {
                 )}
               </div>
             </section>
-
-          </>
+          </div>
         )}
       </div>
     </motion.div>

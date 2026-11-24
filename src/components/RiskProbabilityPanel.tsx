@@ -248,7 +248,7 @@ export default function RiskProbabilityPanel({ analysis, asOf, paused = false, s
         </div>
       )}
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3 3xl:grid-cols-9">
         <Tile
           label="Probability of Profit"
           value={formatPop(analysis.pop)}

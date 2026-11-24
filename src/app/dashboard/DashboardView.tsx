@@ -75,7 +75,9 @@ const OPEN_MARKETS: readonly { market: ExpectedOpenMarket; symbol: CommodityInst
 ];
 
 const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
-const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-4";
+/** A band's cards: four across from xl; at full-HD width the three bands sit side by side and each holds its cards two by two. */
+const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-4 3xl:grid-cols-2";
+const BAND = "flex flex-col gap-3 3xl:min-w-0";
 
 export default function DashboardView() {
   const clock = useMcxClock();
@@ -189,33 +191,35 @@ export default function DashboardView() {
         equitySub={funds ? `Capital ${formatINR(funds.capital)}` : null}
       />
 
-      <div className="flex flex-col gap-3">
-        <BandHeader band="now" label="Now" tick={prices.lastPolledAt} />
-        <div className={GRID}>
-          <IndicesCard rows={indexRows} breadth={breadth} index={1} />
-          <CommoditiesCard entries={board} index={2} />
-          <WorldCard tiles={worldTiles} index={3} />
-          <PositionsCard lines={lines} margin={book.margin} exposure={exposure} loaded={book.entries !== null} index={4} />
+      <div className="flex flex-col gap-7 3xl:grid 3xl:grid-cols-3 3xl:items-start 3xl:gap-5">
+        <div className={BAND}>
+          <BandHeader band="now" label="Now" tick={prices.lastPolledAt} />
+          <div className={GRID}>
+            <IndicesCard rows={indexRows} breadth={breadth} index={1} />
+            <CommoditiesCard entries={board} index={2} />
+            <WorldCard tiles={worldTiles} index={3} />
+            <PositionsCard lines={lines} margin={book.margin} exposure={exposure} loaded={book.entries !== null} index={4} />
+          </div>
         </div>
-      </div>
 
-      <div className="flex flex-col gap-3">
-        <BandHeader band="done" label="Done" meta={report.fetchedAt !== null ? formatAsOf(report.fetchedAt) : undefined} />
-        <div className={GRID}>
-          <ThirtyDaysCard summary={summary} chargesIn={chargesIn} bars={bars} loading={report.loading} index={5} />
-          <QualityCard summary={summary} index={6} />
-          <TradesCard lines={recent} loading={report.loading} index={7} />
-          <AccountCard funds={funds} paper={paper} index={8} />
+        <div className={BAND}>
+          <BandHeader band="done" label="Done" meta={report.fetchedAt !== null ? formatAsOf(report.fetchedAt) : undefined} />
+          <div className={GRID}>
+            <ThirtyDaysCard summary={summary} chargesIn={chargesIn} bars={bars} loading={report.loading} index={5} />
+            <QualityCard summary={summary} index={6} />
+            <TradesCard lines={recent} loading={report.loading} index={7} />
+            <AccountCard funds={funds} paper={paper} index={8} />
+          </div>
         </div>
-      </div>
 
-      <div className="flex flex-col gap-3">
-        <BandHeader band="next" label="Next" />
-        <div className={GRID}>
-          <SessionsCard sessions={sessions} now={clock} index={9} />
-          <ExpiriesCard steps={expiries} index={10} />
-          <OpenCard rows={openRows} index={11} />
-          <RiskCard risk={book.risk} index={12} />
+        <div className={BAND}>
+          <BandHeader band="next" label="Next" />
+          <div className={GRID}>
+            <SessionsCard sessions={sessions} now={clock} index={9} />
+            <ExpiriesCard steps={expiries} index={10} />
+            <OpenCard rows={openRows} index={11} />
+            <RiskCard risk={book.risk} index={12} />
+          </div>
         </div>
       </div>
     </div>

@@ -424,7 +424,7 @@ export default function LinksView() {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
                       <AnimatePresence initial={false} mode="popLayout">
                         {items.map((link, index) => (
                           <LinkCard

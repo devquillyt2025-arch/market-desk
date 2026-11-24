@@ -52,7 +52,7 @@ const NO_TRACE: readonly number[] = [];
 
 function BoardSkeleton() {
   return (
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5" aria-hidden="true">
       {Array.from({ length: 6 }, (_, i) => (
         <li key={i} className="h-[232px] list-none animate-pulse rounded-2xl border border-border bg-card p-4">
           <div className="flex items-center gap-3">
@@ -151,7 +151,7 @@ export default function CommoditiesView() {
       />
     ));
     return view === "cards" ? (
-      <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">{items}</ul>
+      <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">{items}</ul>
     ) : (
       <ul className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border bg-card">{items}</ul>
     );

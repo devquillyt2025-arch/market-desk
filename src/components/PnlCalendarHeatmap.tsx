@@ -201,7 +201,7 @@ export default function PnlCalendarHeatmap({ dailyPnl, initialMonth }: PnlCalend
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-4">
         {months.map((month) => (
           <MonthGrid key={`${month.getFullYear()}-${month.getMonth()}`} month={month} dailyPnl={dailyPnl} today={today} />
         ))}
