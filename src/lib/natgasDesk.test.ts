@@ -89,7 +89,15 @@ const ITEM: ExpectedOpenItem = {
   contract: { label: "Nov 2026", expiry: "2026-11-24" },
   mcxClose: 307.9,
   mcxClosedAt: at("2026-11-13T23:54:59+05:30"),
-  nymex: { symbol: "NGZ26.NYM", label: "Dec 26", atClose: 3.255, now: 3.236, asOf: at("2026-11-14T00:41:00+05:30"), stale: true },
+  nymex: {
+    symbol: "NGZ26.NYM",
+    label: "Dec 26",
+    atClose: 3.255,
+    atCloseAsOf: at("2026-11-13T23:54:00+05:30"),
+    now: 3.236,
+    asOf: at("2026-11-14T00:41:00+05:30"),
+    stale: true,
+  },
   movePct: ((3.236 / 3.255 - 1) * 100),
   expectedOpen: 307.9 * (3.236 / 3.255),
 };

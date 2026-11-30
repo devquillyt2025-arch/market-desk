@@ -2,9 +2,10 @@
 
 /**
  * "Import from Live Portfolio / Paper Trade" picker for the Analysis tab.
- * Lists the source's open option and index-future positions (one underlying at a time, since
+ * Lists the source's open option and future positions - index or commodity (one underlying at a time, since
  * a strategy has one), lets the user tick which to bring in, and whether to
- * replace or extend the legs already on screen.
+ * replace or extend the legs already on screen. An open position that can't be brought in is listed with the reason,
+ * never left out silently.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,7 +15,7 @@ import LoadingState from "@/components/LoadingState";
 import Modal from "@/components/Modal";
 import { getCachedLivePortfolioEntries, getLivePortfolioEntries } from "@/lib/livePortfolioEntriesStore";
 import { getCachedPaperTradeEntries, getPaperTradeEntries } from "@/lib/paperTradeEntriesStore";
-import { isImportableEntry, type PriceMode } from "@/lib/strategyTransfer";
+import { importProblem, isImportableEntry, type PriceMode } from "@/lib/strategyTransfer";
 import { INSTRUMENTS, INSTRUMENT_LABELS, type Instrument, type TradeEntry } from "@/lib/types";
 
 export type ImportSource = "live" | "paper";
@@ -31,6 +32,25 @@ type Props = {
   onImport: (instrument: Instrument, entries: TradeEntry[], options: { mode: ImportMode; priceMode: PriceMode }) => void;
   onClose: () => void;
 };
+
+/** Open positions that can't be analysed, and why - so a missing one is explained rather than just absent. */
+function BlockedNote({ rows }: { rows: TradeEntry[] }) {
+  return (
+    <div className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-muted-foreground">
+      <p className="font-medium text-foreground">
+        {rows.length} open position{rows.length === 1 ? "" : "s"} can&apos;t be analysed
+      </p>
+      <ul className="mt-1 flex flex-col gap-0.5">
+        {rows.map((e) => (
+          <li key={e.id}>
+            {INSTRUMENT_LABELS[e.instrument]} {e.strike_price == null ? "future" : `${e.strike_price.toFixed(0)} ${e.option_type ?? ""}`.trim()}
+            {e.expiry_date ? ` · ${e.expiry_date}` : ""} - {importProblem(e)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function Radio<T extends string>({
   value,
@@ -101,6 +121,7 @@ export default function ImportPositionsModal({ source, currentInstrument, today,
         ),
     [entries],
   );
+  const blocked = useMemo(() => (entries ?? []).filter((e) => importProblem(e) !== null), [entries]);
   const counts = useMemo(() => {
     const c: Partial<Record<Instrument, number>> = {};
     for (const e of open) c[e.instrument] = (c[e.instrument] ?? 0) + 1;
@@ -149,10 +170,13 @@ export default function ImportPositionsModal({ source, currentInstrument, today,
             Couldn&apos;t load {SOURCE_LABELS[source]}. Check your connection and try again.
           </p>
         ) : open.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            No open option or future positions in {SOURCE_LABELS[source]}. Options need a strike, CE/PE, expiry and the
-            &quot;Hold&quot; status; a future needs its expiry and that status.
-          </p>
+          <>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No open option or future positions in {SOURCE_LABELS[source]}. Options need a strike, CE/PE, expiry and the
+              &quot;Hold&quot; status; a future needs its expiry and that status.
+            </p>
+            {blocked.length > 0 && <BlockedNote rows={blocked} />}
+          </>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -228,6 +252,8 @@ export default function ImportPositionsModal({ source, currentInstrument, today,
                 );
               })}
             </ul>
+
+            {blocked.length > 0 && <BlockedNote rows={blocked} />}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">

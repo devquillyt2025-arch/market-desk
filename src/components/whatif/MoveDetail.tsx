@@ -258,117 +258,123 @@ export default function MoveDetail({
 
       {children}
 
-      <Section
-        title={standalone ? "The numbers" : "The numbers, before and after"}
-        subtitle={
-          standalone
-            ? "What this idea does across the range of outcomes. Hover a label for what it means."
-            : "Where the book stands now, and where it would land. Hover a label for what it means."
-        }
-      >
-        <div className={`relative overflow-x-auto rounded-xl border border-border bg-background ${thinScroll}`}>
-          <table className="w-full border-collapse text-sm">
-            <caption className="sr-only">{standalone ? "Measures of this idea" : "Measures of the book before and after this move"}</caption>
-            <thead>
-              <tr className="border-b border-border text-right">
-                <th scope="col" className={`${tableHead} text-left`}>Measure</th>
-                {!standalone && <th scope="col" className={tableHead}>Now</th>}
-                <th scope="col" className={tableHead}>{standalone ? "This idea" : "After"}</th>
-                {!standalone && <th scope="col" className={`${tableHead} hidden sm:table-cell`}>Change</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {table.map((r) => (
-                <tr key={r.label} className="border-b border-border text-right last:border-0">
-                  <th scope="row" title={r.hint} className="px-2.5 py-2 text-left font-normal text-muted-foreground">
-                    {r.label}
-                  </th>
-                  {!standalone && <td className="whitespace-nowrap px-2.5 py-2 font-mono tabular-nums text-muted-foreground">{r.before}</td>}
-                  <td className={`whitespace-nowrap px-2.5 py-2 font-mono font-semibold tabular-nums ${standalone ? "" : TONE_TEXT[r.tone]}`}>{r.after}</td>
-                  {!standalone && <td className={`hidden whitespace-nowrap px-2.5 py-2 font-mono tabular-nums sm:table-cell ${TONE_TEXT[r.tone]}`}>{r.change}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {remote && (
-          <p className="text-xs text-muted-foreground">
-            * A theoretical worst case — it needs the index to fall to zero. The 1-in-100 line is the better guide to a very bad day.
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          {move.applied.cash === 0
-            ? "No cash changes hands today."
-            : move.applied.cash > 0
-              ? `${money(move.applied.cash)} comes in today`
-              : `${money(-move.applied.cash)} goes out today`}
-          {move.applied.cash !== 0 && `, with about ${formatINR(move.applied.charges)} of brokerage and taxes`}
-          {" · "}everything else is held to expiry.
-        </p>
-      </Section>
-
-      <Section title={standalone ? "Profit or loss at expiry" : "Profit or loss at expiry, before vs after"} subtitle="Hover or touch the chart for exact figures.">
-        <div className="rounded-2xl border border-border bg-background p-3 shadow-sm sm:p-4">
-          {curve && group ? (
-            <BeforeAfterChart
-              curve={curve}
-              spot={group.spot}
-              indexName={indexName}
-              labels={
-                standalone
-                  ? { subject: "this idea", after: "This idea at expiry", before: "" }
-                  : { subject: "this move", after: "After this move", before: "Now — as it stands" }
-              }
-            />
-          ) : (
-            <p className="p-6 text-center text-sm text-muted-foreground">Nothing to chart yet.</p>
-          )}
-        </div>
-      </Section>
-
-      {ladder.length > 0 && group && (
-        <Section title="Profit or loss at each price level" subtitle="At expiry, with the chance the underlying finishes above each level.">
-          <div className={`@container relative overflow-x-auto rounded-xl border border-border bg-background ${thinScroll}`}>
-            <table className="w-full border-collapse text-xs @min-[34rem]:text-sm">
-              <caption className="sr-only">
-                Profit or loss at expiry at {indexName} levels around the current price{standalone ? "" : ", before and after this move"}
-              </caption>
-              <thead>
-                <tr className="border-b border-border text-right">
-                  <th scope="col" className={`${tableHead} text-left`}>{indexName}</th>
-                  <th scope="col" className={tableHead}>Chance above</th>
-                  {!standalone && <th scope="col" className={tableHead}>Now</th>}
-                  <th scope="col" className={tableHead}>{standalone ? "This idea" : "After"}</th>
-                  {!standalone && <th scope="col" className={`${tableHead} hidden @min-[34rem]:table-cell`}>Change</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {ladder.map((r) => {
-                  const change = r.after - r.before;
-                  return (
-                    <tr key={r.offset} className={`border-b border-border text-right last:border-0 ${r.offset === 0 ? "bg-muted/50 font-semibold" : ""}`}>
-                      <th scope="row" className="whitespace-nowrap px-2.5 py-1.5 text-left font-mono font-normal tabular-nums text-muted-foreground">
-                        {formatLevel(r.level)}
-                        {r.offset === 0 && <span className="ml-2 font-sans text-[11px]">now</span>}
+      {/* Two columns from 1280px: the numbers and the chart on the left, the price ladder and margin check on the right. */}
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section
+            title={standalone ? "The numbers" : "The numbers, before and after"}
+            subtitle={
+              standalone
+                ? "What this idea does across the range of outcomes. Hover a label for what it means."
+                : "Where the book stands now, and where it would land. Hover a label for what it means."
+            }
+          >
+            <div className={`relative overflow-x-auto rounded-xl border border-border bg-background ${thinScroll}`}>
+              <table className="w-full border-collapse text-sm">
+                <caption className="sr-only">{standalone ? "Measures of this idea" : "Measures of the book before and after this move"}</caption>
+                <thead>
+                  <tr className="border-b border-border text-right">
+                    <th scope="col" className={`${tableHead} text-left`}>Measure</th>
+                    {!standalone && <th scope="col" className={tableHead}>Now</th>}
+                    <th scope="col" className={tableHead}>{standalone ? "This idea" : "After"}</th>
+                    {!standalone && <th scope="col" className={`${tableHead} hidden sm:table-cell`}>Change</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {table.map((r) => (
+                    <tr key={r.label} className="border-b border-border text-right last:border-0">
+                      <th scope="row" title={r.hint} className="px-2.5 py-2 text-left font-normal text-muted-foreground">
+                        {r.label}
                       </th>
-                      <td className="whitespace-nowrap px-2.5 py-1.5 font-mono tabular-nums text-muted-foreground">{percent(r.chanceAbove)}</td>
-                      {!standalone && <td className={`whitespace-nowrap px-2.5 py-1.5 font-mono tabular-nums ${pnlColorClass(r.before)}`}>{compactMoney(r.before)}</td>}
-                      <td className={`whitespace-nowrap px-2.5 py-1.5 font-mono font-semibold tabular-nums ${pnlColorClass(r.after)}`}>{compactMoney(r.after)}</td>
-                      {!standalone && (
-                        <td className={`hidden whitespace-nowrap px-2.5 py-1.5 font-mono tabular-nums @min-[34rem]:table-cell ${change > 0.5 ? "text-profit" : change < -0.5 ? "text-danger-fg" : "text-muted-foreground"}`}>
-                          {signedMoney(change)}
-                        </td>
-                      )}
+                      {!standalone && <td className="whitespace-nowrap px-2.5 py-2 font-mono tabular-nums text-muted-foreground">{r.before}</td>}
+                      <td className={`whitespace-nowrap px-2.5 py-2 font-mono font-semibold tabular-nums ${standalone ? "" : TONE_TEXT[r.tone]}`}>{r.after}</td>
+                      {!standalone && <td className={`hidden whitespace-nowrap px-2.5 py-2 font-mono tabular-nums sm:table-cell ${TONE_TEXT[r.tone]}`}>{r.change}</td>}
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Section>
-      )}
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {remote && (
+              <p className="text-xs text-muted-foreground">
+                * A theoretical worst case — it needs the index to fall to zero. The 1-in-100 line is the better guide to a very bad day.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {move.applied.cash === 0
+                ? "No cash changes hands today."
+                : move.applied.cash > 0
+                  ? `${money(move.applied.cash)} comes in today`
+                  : `${money(-move.applied.cash)} goes out today`}
+              {move.applied.cash !== 0 && `, with about ${formatINR(move.applied.charges)} of brokerage and taxes`}
+              {" · "}everything else is held to expiry.
+            </p>
+          </Section>
 
-      <MarginCheck book={book} move={move} />
+          <Section title={standalone ? "Profit or loss at expiry" : "Profit or loss at expiry, before vs after"} subtitle="Hover or touch the chart for exact figures.">
+            <div className="rounded-2xl border border-border bg-background p-3 shadow-sm sm:p-4">
+              {curve && group ? (
+                <BeforeAfterChart
+                  curve={curve}
+                  spot={group.spot}
+                  indexName={indexName}
+                  labels={
+                    standalone
+                      ? { subject: "this idea", after: "This idea at expiry", before: "" }
+                      : { subject: "this move", after: "After this move", before: "Now — as it stands" }
+                  }
+                />
+              ) : (
+                <p className="p-6 text-center text-sm text-muted-foreground">Nothing to chart yet.</p>
+              )}
+            </div>
+          </Section>
+        </div>
+        <div className="flex min-w-0 flex-col gap-6">
+          {ladder.length > 0 && group && (
+            <Section title="Profit or loss at each price level" subtitle="At expiry, with the chance the underlying finishes above each level.">
+              <div className={`@container relative overflow-x-auto rounded-xl border border-border bg-background ${thinScroll}`}>
+                <table className="w-full border-collapse text-xs @min-[34rem]:text-sm">
+                  <caption className="sr-only">
+                    Profit or loss at expiry at {indexName} levels around the current price{standalone ? "" : ", before and after this move"}
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-border text-right">
+                      <th scope="col" className={`${tableHead} text-left`}>{indexName}</th>
+                      <th scope="col" className={tableHead}>Chance above</th>
+                      {!standalone && <th scope="col" className={tableHead}>Now</th>}
+                      <th scope="col" className={tableHead}>{standalone ? "This idea" : "After"}</th>
+                      {!standalone && <th scope="col" className={`${tableHead} hidden @min-[34rem]:table-cell`}>Change</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ladder.map((r) => {
+                      const change = r.after - r.before;
+                      return (
+                        <tr key={r.offset} className={`border-b border-border text-right last:border-0 ${r.offset === 0 ? "bg-muted/50 font-semibold" : ""}`}>
+                          <th scope="row" className="whitespace-nowrap px-2.5 py-1.5 text-left font-mono font-normal tabular-nums text-muted-foreground">
+                            {formatLevel(r.level)}
+                            {r.offset === 0 && <span className="ml-2 font-sans text-[11px]">now</span>}
+                          </th>
+                          <td className="whitespace-nowrap px-2.5 py-1.5 font-mono tabular-nums text-muted-foreground">{percent(r.chanceAbove)}</td>
+                          {!standalone && <td className={`whitespace-nowrap px-2.5 py-1.5 font-mono tabular-nums ${pnlColorClass(r.before)}`}>{compactMoney(r.before)}</td>}
+                          <td className={`whitespace-nowrap px-2.5 py-1.5 font-mono font-semibold tabular-nums ${pnlColorClass(r.after)}`}>{compactMoney(r.after)}</td>
+                          {!standalone && (
+                            <td className={`hidden whitespace-nowrap px-2.5 py-1.5 font-mono tabular-nums @min-[34rem]:table-cell ${change > 0.5 ? "text-profit" : change < -0.5 ? "text-danger-fg" : "text-muted-foreground"}`}>
+                              {signedMoney(change)}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          )}
+
+          <MarginCheck book={book} move={move} />
+        </div>
+      </div>
     </div>
   );
 }

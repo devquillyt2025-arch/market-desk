@@ -2,6 +2,7 @@
 
 import type { DragEvent, KeyboardEvent } from "react";
 
+import Sparkline from "@/app/commodities/Sparkline";
 import { ChevronDownIcon, GripVerticalIcon, TrashIcon, TrendingDownIcon, TrendingUpIcon } from "@/components/icons";
 import {
   dayRangePosition,
@@ -19,10 +20,10 @@ import { InstrumentIcon } from "./InstrumentIcon";
 import { useTickFlash } from "./useTickFlash";
 
 /**
- * The columns of the wide layout - grip, instrument, price, change, day range, actions - written once, because the header
- * row above the list (WatchlistView) must use the very same ones or its labels drift off their columns.
+ * The columns of the wide layout - grip, instrument, price, change, the day's trend, day range, actions - written once, because the
+ * header row above the list (WatchlistView) must use the very same ones or its labels drift off their columns.
  */
-export const WATCH_COLUMNS = "xl:grid-cols-[1.25rem_minmax(0,2.7fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.8fr)_6.5rem]";
+export const WATCH_COLUMNS = "xl:grid-cols-[1.25rem_minmax(0,2.7fr)_minmax(0,1fr)_minmax(0,1.5fr)_5.5rem_minmax(0,1.8fr)_6.5rem]";
 
 type WatchRowProps = {
   item: WatchlistItem;
@@ -31,6 +32,8 @@ type WatchRowProps = {
   unavailable: boolean;
   /** The price on screen is the last one seen, not a live one. */
   stale: boolean;
+  /** The day's prices so far, oldest first - the small trace (the wide layout only). Empty until they have been read. */
+  trend: readonly number[];
   /** Position among the rows on screen (the filter may hide some). */
   index: number;
   count: number;
@@ -59,6 +62,7 @@ export function WatchRow({
   quote,
   unavailable,
   stale,
+  trend,
   index,
   count,
   readOnly,
@@ -159,7 +163,12 @@ export function WatchRow({
         )}
       </div>
 
-      <div className="col-span-2 xl:col-span-1 xl:col-start-5 xl:row-start-1">
+      {/* The day so far as a small line, so a glance tells whether it climbed, sank or slid. Only where there is room for it. */}
+      <div className="hidden xl:col-start-5 xl:row-start-1 xl:block" aria-hidden="true">
+        <Sparkline prices={trend} direction={direction} className="h-8 w-[4.75rem]" />
+      </div>
+
+      <div className="col-span-2 xl:col-span-1 xl:col-start-6 xl:row-start-1">
         {rangePos !== null && quote?.low != null && quote.high != null ? (
           // One line: the low, the bar, the high - not the numbers stacked under the bar, which cost a row half its height.
           <div
@@ -185,7 +194,7 @@ export function WatchRow({
 
       {!readOnly && (
         <div
-          className={`items-center justify-end gap-0.5 xl:col-start-6 xl:row-start-1 ${
+          className={`items-center justify-end gap-0.5 xl:col-start-7 xl:row-start-1 ${
             editMode
               ? "col-span-2 flex border-t border-border/60 pt-2 xl:col-span-1 xl:border-0 xl:pt-0"
               : "hidden opacity-0 transition-opacity xl:flex group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 pointer-coarse:opacity-100"

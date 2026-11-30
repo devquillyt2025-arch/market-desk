@@ -3,11 +3,13 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
+import { useDayTraces } from "@/app/commodities/useDayTraces";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { AlertCircleIcon, ArrowUpDownIcon, ChevronDownIcon, EyeIcon, PlusIcon } from "@/components/icons";
 import LivePricingBanners from "@/components/LivePricingBanners";
 import LoadingState from "@/components/LoadingState";
 import { isMarketOpen } from "@/lib/averaging";
+import { withLivePrice } from "@/lib/dayTrace";
 import { GLOBAL_TOP_YAHOO_IDS } from "@/lib/globalIndicesTable";
 import { showToast } from "@/lib/toast";
 import { useWatchlistQuotes } from "@/lib/useWatchlistQuotes";
@@ -65,6 +67,9 @@ const TAB_STORAGE_KEY = "marketdesk:watchlist-tab";
 const HEADLINE_WORLD_IDS = [...GLOBAL_TOP_YAHOO_IDS];
 
 /** A column header that sorts: click for its natural order, again to reverse, again to go back to your own order. */
+/** The trend of a row whose day hasn't been read yet - one array, so rows don't each get a fresh empty one. */
+const NO_TREND: readonly number[] = [];
+
 function SortHeader({ sortKey, sort, onSort }: { sortKey: SortKey; sort: SortState | null; onSort: (next: SortState | null) => void }) {
   const active = sort?.key === sortKey ? sort : null;
   return (
@@ -214,6 +219,12 @@ export default function WatchlistView() {
 
   // Upstox quotes are only polled while the Indian markets tab is showing - the global prices run on their own feeds.
   const live = useWatchlistQuotes(tab === "india" ? items : null);
+  // The small day trace on each row: the day's candles from Upstox, with the live price on the end (the price on the row).
+  const dayTraces = useDayTraces(tab === "india" ? items : null, tab === "india");
+  const trendFor = (item: WatchlistItem): readonly number[] => {
+    const trace = dayTraces[item.itemKey];
+    return trace && trace.prices.length >= 2 ? withLivePrice(trace.prices, live.quotes[item.itemKey]?.price) : NO_TREND;
+  };
   const stale = live.tokenExpired || live.offline || live.loadError !== null;
   // The world index levels (Yahoo) feed the headline table on Global markets, so they are polled only while that tab shows.
   const world = useWorldIndices(undefined, tab === "global", { ids: HEADLINE_WORLD_IDS });
@@ -477,6 +488,7 @@ export default function WatchlistView() {
                     <SortHeader sortKey="name" sort={sort} onSort={applySort} />
                     <SortHeader sortKey="price" sort={sort} onSort={applySort} />
                     <SortHeader sortKey="change" sort={sort} onSort={applySort} />
+                    <span className="py-0.5 uppercase tracking-wide">Today</span>
                     <SortHeader sortKey="range" sort={sort} onSort={applySort} />
                     <span />
                   </div>
@@ -488,6 +500,7 @@ export default function WatchlistView() {
                         quote={live.quotes[item.itemKey]}
                         unavailable={live.missing.has(item.itemKey)}
                         stale={stale}
+                        trend={trendFor(item)}
                         index={index}
                         count={visible.length}
                         readOnly={storageMissing}

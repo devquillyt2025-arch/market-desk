@@ -22,6 +22,7 @@ import {
   type CommodityCategory,
 } from "@/lib/commodityBoard";
 import { BOARD_ITEMS, BOARD_STORAGE_KEY } from "@/lib/commodityBoardItems";
+import { withLivePrice } from "@/lib/dayTrace";
 import { isExpectedOpenItem } from "@/lib/expectedOpen";
 import { tabPreview } from "@/lib/natgasDesk";
 import type { CommodityInstrument } from "@/lib/types";
@@ -39,6 +40,7 @@ import BoardStatus from "./BoardStatus";
 import type { Feed } from "./MarketPulse";
 import NatgasSkeleton from "./NatgasSkeleton";
 import { useBoardView } from "./useBoardView";
+import { useDayTraces } from "./useDayTraces";
 import { useDeskTab } from "./useDeskTab";
 import { useMcxClock } from "./useMcxClock";
 import { usePlannerPrefs } from "./usePlannerPrefs";
@@ -91,6 +93,7 @@ export default function CommoditiesView() {
   const [view, changeView] = useBoardView();
   const clock = useMcxClock();
   const [tab, setTab] = useDeskTab();
+  const dayTraces = useDayTraces(BOARD_ITEMS, tab === "contracts");
   /** Where the Trade plan tab draws its contract, status and price: beside the tabs, in the toolbar (set only while that tab is open). */
   const [plannerSlot, setPlannerSlot] = useState<HTMLElement | null>(null);
   // The natural gas contract is the one chosen on the Natural gas and Trade plan tabs (one saved choice, so a pick on either shows on both).
@@ -107,6 +110,9 @@ export default function CommoditiesView() {
   const stale = tokenExpired || offline || loadError !== null;
   const loaded = Object.keys(quotes).length > 0;
 
+  // The card's trace is the contract's whole day so far, read from the exchange's candles (useDayTraces) - so a refreshed page draws the
+  // day, not a trace that starts again. The ticks gathered below are only the stand-in for a contract with no candles to read yet.
+  //
   // Each new set of prices (a new `quotes` object, which every successful poll brings) adds a point to every contract's live trace. Worked
   // out while rendering (React's "adjust state when a prop changes" pattern), not in an effect, so a card never shows a new price without
   // its trace having caught up. Last-known prices held through an outage aren't a tick, so they add nothing.
@@ -133,6 +139,15 @@ export default function CommoditiesView() {
   const feed: Feed = stale ? "paused" : !loaded ? "loading" : session?.open === false ? "closed" : "live";
 
   const board = useMemo(() => buildBoard(quotes), [quotes]);
+  // What each card draws: the day's candles with the live price on the end, or the page's own ticks until the candles arrive.
+  const sparks = useMemo(() => {
+    const out: Record<string, readonly number[]> = {};
+    for (const { symbol, quote } of board) {
+      const day = dayTraces[commodityItemKey(symbol)];
+      out[symbol] = day && day.prices.length >= 2 ? withLivePrice(day.prices, quote?.price) : (traces[symbol] ?? NO_TRACE);
+    }
+    return out;
+  }, [board, dayTraces, traces]);
   const shown = useMemo(() => sortEntries(filter === "all" ? board : board.filter((e) => commodityCategory(e.symbol) === filter), sort), [board, filter, sort]);
   /** Grouped by sector only when nothing narrows or reorders it; otherwise one list, so a ranking reads top to bottom. */
   const grouped = filter === "all" && sort === "default";
@@ -143,7 +158,7 @@ export default function CommoditiesView() {
       <Item
         key={entry.symbol}
         entry={entry}
-        spark={traces[entry.symbol] ?? NO_TRACE}
+        spark={sparks[entry.symbol] ?? NO_TRACE}
         live={feed === "live"}
         stale={stale}
         index={index}
@@ -236,7 +251,7 @@ export default function CommoditiesView() {
       </motion.div>
 
       <AnimatePresence>
-        {detail && detailQuote && <CommodityDetailModal key={detail} symbol={detail} quote={detailQuote} spark={traces[detail] ?? NO_TRACE} live={feed === "live"} onClose={closeDetail} />}
+        {detail && detailQuote && <CommodityDetailModal key={detail} symbol={detail} quote={detailQuote} spark={sparks[detail] ?? NO_TRACE} live={feed === "live"} onClose={closeDetail} />}
       </AnimatePresence>
     </motion.div>
   );

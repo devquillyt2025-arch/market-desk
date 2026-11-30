@@ -316,42 +316,45 @@ export default function RiskProbabilityPanel({ analysis, asOf, paused = false, s
         />
       </dl>
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Range at expiry
-          <span className="ml-2 font-normal normal-case tracking-normal">· hover the bar for P&amp;L at any price</span>
-        </h3>
-        {analysis.gauges.map((g) => (
-          <RangeGauge key={`${g.instrument}|${g.expiry}`} gauge={g} />
-        ))}
-      </div>
+      {/* Side by side from 1280px: the range bar and the warnings each need only half the width. */}
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+        <div className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Range at expiry
+            <span className="ml-2 font-normal normal-case tracking-normal">· hover the bar for P&amp;L at any price</span>
+          </h3>
+          {analysis.gauges.map((g) => (
+            <RangeGauge key={`${g.instrument}|${g.expiry}`} gauge={g} />
+          ))}
+        </div>
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Warning signs</h3>
-        {analysis.warnings.length === 0 ? (
-          <div className="flex items-start gap-3 rounded-xl border border-profit/30 bg-profit/5 p-4">
-            <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-profit" />
-            <p className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">Nothing is flashing.</span> No short strikes under pressure,
-              no expiry-day exposure, and the odds aren&apos;t stacked against the book.
-            </p>
-          </div>
-        ) : (
-          analysis.warnings.map((w) => {
-            const s = SEVERITY_STYLES[w.severity];
-            return (
-              <div key={w.id} className={`flex items-start gap-3 rounded-xl border p-4 ${s.box}`}>
-                <AlertCircleIcon className={`mt-0.5 size-4 shrink-0 ${s.text}`} />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">
-                    {w.title}
-                    <span className={`ml-2 text-xs font-semibold uppercase tracking-wide ${s.text}`}>{s.label}</span>
-                  </p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">{w.detail}</p>
+        <div className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Warning signs</h3>
+          {analysis.warnings.length === 0 ? (
+            <div className="flex items-start gap-3 rounded-xl border border-profit/30 bg-profit/5 p-4">
+              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-profit" />
+              <p className="text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">Nothing is flashing.</span> No short strikes under pressure,
+                no expiry-day exposure, and the odds aren&apos;t stacked against the book.
+              </p>
+            </div>
+          ) : (
+            analysis.warnings.map((w) => {
+              const s = SEVERITY_STYLES[w.severity];
+              return (
+                <div key={w.id} className={`flex items-start gap-3 rounded-xl border p-4 ${s.box}`}>
+                  <AlertCircleIcon className={`mt-0.5 size-4 shrink-0 ${s.text}`} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">
+                      {w.title}
+                      <span className={`ml-2 text-xs font-semibold uppercase tracking-wide ${s.text}`}>{s.label}</span>
+                    </p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{w.detail}</p>
+                  </div>
                 </div>
-              </div>
-            );
-          })
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
 
       <section className="overflow-hidden rounded-xl border border-border bg-background">

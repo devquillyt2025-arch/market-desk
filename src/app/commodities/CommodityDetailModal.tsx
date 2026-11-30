@@ -15,7 +15,7 @@ type Props = {
   symbol: CommodityInstrument;
   /** The contract's current quote - the pop-up stays live, so this changes while it is open. */
   quote: WatchQuote;
-  /** The recent prices, oldest first - the trace. */
+  /** The day's prices so far, oldest first - the trace. */
   spark: readonly number[];
   /** Whether a change in price is a live tick worth flashing. */
   live: boolean;

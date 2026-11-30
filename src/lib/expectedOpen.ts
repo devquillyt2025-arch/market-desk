@@ -57,6 +57,18 @@ export function nymexContractFor(market: ExpectedOpenMarket, mcxExpiryIso: strin
   return { symbol: `${NYMEX_ROOT[market]}${MONTH_CODES[next]}${yy}.NYM`, label: `${MONTH_NAMES[next]} ${yy}` };
 }
 
+/** The next delivery month, used when MCX's paired NYMEX contract has stopped trading before MCX expires. */
+export function nextNymexContract(contract: { symbol: string }): { symbol: string; label: string } | null {
+  const match = /^(NG|CL)([FGHJKMNQUVXZ])(\d{2})\.NYM$/.exec(contract.symbol);
+  if (!match) return null;
+  const month0 = MONTH_CODES.indexOf(match[2] as (typeof MONTH_CODES)[number]);
+  if (month0 < 0) return null;
+  const next = (month0 + 1) % 12;
+  const year = Number(match[3]) + (month0 === 11 ? 1 : 0);
+  const yy = String(year).padStart(2, "0").slice(-2);
+  return { symbol: `${match[1]}${MONTH_CODES[next]}${yy}.NYM`, label: `${MONTH_NAMES[next]} ${yy}` };
+}
+
 /** The expected price and the move behind it, or null unless all three prices are positive numbers. */
 export function impliedOpen(mcxClose: number, nymexAtClose: number, nymexNow: number): { price: number; movePct: number } | null {
   if (!(mcxClose > 0) || !(nymexAtClose > 0) || !(nymexNow > 0)) return null;
@@ -123,6 +135,10 @@ export function lastScheduledCloseMs(nowMs: number): number {
 
 /** NYMEX's own last update older than this means it is shut too (its weekend, or the daily break): the price is its last, not a live one. */
 export const NYMEX_STALE_MS = 45 * 60_000;
+/** A close reference this much older than MCX's last trade warrants a warning. */
+export const NYMEX_CLOSE_REFERENCE_WARNING_MS = 5 * 60_000;
+/** Don't calculate an opening estimate from an NYMEX close reference older than this. */
+export const MAX_NYMEX_CLOSE_REFERENCE_AGE_MS = 15 * 60_000;
 
 export type ExpectedOpenItem = {
   market: ExpectedOpenMarket;
@@ -135,8 +151,10 @@ export type ExpectedOpenItem = {
   nymex: {
     symbol: string;
     label: string;
-    /** NYMEX when MCX last traded. */
+    /** NYMEX's last available price at or before MCX last traded. */
     atClose: number;
+    /** When the NYMEX candle used as the close reference finished. */
+    atCloseAsOf: number;
     /** NYMEX now, as of `asOf` (its feed runs ~10 minutes behind). */
     now: number;
     asOf: number;
@@ -150,7 +168,7 @@ export type ExpectedOpenItem = {
 
 export type ExpectedOpenUnavailable = {
   market: ExpectedOpenMarket;
-  reason: "no_contract" | "no_mcx_price" | "waiting_for_close_price" | "no_global_price";
+  reason: "no_contract" | "no_mcx_price" | "waiting_for_close_price" | "stale_close_price" | "no_global_price";
 };
 
 /** Rupees per US dollar, and when Yahoo last updated it - to show NYMEX's dollar prices in rupees beside MCX's. */
@@ -204,7 +222,13 @@ export type MarketInput = {
    * `mcx`'s own last trade does - the two differ only when another contract was chosen, which can be thin and quiet while MCX trades.
    */
   stateLastTradeMs?: number | null;
-  nymex: { symbol: string; label: string; atClose: number | null; now: { price: number; asOf: number } | null } | null;
+  nymex: {
+    symbol: string;
+    label: string;
+    atClose: number | null;
+    atCloseAsOf?: number | null;
+    now: { price: number; asOf: number } | null;
+  } | null;
 };
 
 /** Puts the gathered prices together: which markets are shut, and for those, where each is expected to open. */
@@ -226,6 +250,11 @@ export function assembleExpectedOpen(nowMs: number, inputs: readonly MarketInput
       items.push({ market: input.market, reason: "no_mcx_price" });
     } else if (input.nymex.atClose === null) {
       items.push({ market: input.market, reason: "waiting_for_close_price" });
+    } else if (
+      (input.mcx.lastTradeMs ?? lastScheduledCloseMs(nowMs)) - (input.nymex.atCloseAsOf ?? input.mcx.lastTradeMs ?? nowMs) >
+      MAX_NYMEX_CLOSE_REFERENCE_AGE_MS
+    ) {
+      items.push({ market: input.market, reason: "stale_close_price" });
     } else if (!input.nymex.now) {
       items.push({ market: input.market, reason: "no_global_price" });
     } else {
@@ -243,6 +272,7 @@ export function assembleExpectedOpen(nowMs: number, inputs: readonly MarketInput
           symbol: input.nymex.symbol,
           label: input.nymex.label,
           atClose: input.nymex.atClose,
+          atCloseAsOf: input.nymex.atCloseAsOf ?? input.mcx.lastTradeMs ?? nowMs,
           now: input.nymex.now.price,
           asOf: input.nymex.now.asOf,
           stale: nowMs - input.nymex.now.asOf > NYMEX_STALE_MS,

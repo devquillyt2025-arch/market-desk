@@ -17,10 +17,11 @@ import {
   strategyPnl,
   type StrategyLeg,
 } from "@/lib/calculateStrategy";
+import { isFutureEntry } from "@/lib/calculatePortfolio";
 import { loadSavedAnalysis, saveAnalysis } from "@/lib/savedAnalysis";
 import { atmIvOfRows, futureBasisOf, spotOfRows } from "@/lib/strategyFutures";
-import { buildStrategyExport, isImportableEntry, parseStrategyImport, tradeEntryToLeg } from "@/lib/strategyTransfer";
-import type { TradeEntry } from "@/lib/types";
+import { buildStrategyExport, importProblem, isFutureRow, isImportableEntry, parseStrategyImport, tradeEntryToLeg } from "@/lib/strategyTransfer";
+import { INSTRUMENTS, type TradeEntry } from "@/lib/types";
 import type { UpstoxOptionChainStrike } from "@/lib/upstox/types";
 
 const LOT = 65;
@@ -105,8 +106,35 @@ describe("importing a future into Analysis", () => {
     assert.equal(isImportableEntry(entry({ strike_price: 25400 })), false);
   });
 
-  it("does not take a commodity row with no strike for a future - only the three indices have them", () => {
-    assert.equal(isImportableEntry(entry({ instrument: "NATURALGAS" })), false);
+  it("offers an open commodity future too - the MCX natural gas Dec future held in Live Portfolio", () => {
+    const gas = entry({ instrument: "NATURALGAS", expiry_date: "2026-12-28", lots: 3, side: "sell", buy_price: 333.47, sell_price: 333.47 });
+    assert.equal(isImportableEntry(gas), true);
+    assert.deepEqual(tradeEntryToLeg(gas, "entry"), {
+      enabled: true,
+      side: "sell",
+      type: "FUT",
+      strike: 0,
+      expiry: "2026-12-28",
+      lots: 3,
+      price: "333.47",
+    });
+    assert.equal(tradeEntryToLeg(gas, "live")?.price, "");
+  });
+
+  it("agrees with Live Portfolio on what a future is, for every underlying - the two must not drift apart again", () => {
+    for (const instrument of INSTRUMENTS) {
+      const row = entry({ instrument, expiry_date: "2026-12-28" });
+      assert.equal(isFutureRow(row), isFutureEntry(row), instrument);
+      assert.equal(isImportableEntry(row), true, `${instrument} future should import`);
+    }
+  });
+
+  it("explains why an open position can't be analysed, and stays quiet about the ones that can or are closed", () => {
+    assert.equal(importProblem(entry({})), null); // a future: fine
+    assert.equal(importProblem(entry({ status: "squared_off", closing_date: "2026-11-17" })), null); // not open: nothing to bring
+    assert.match(importProblem(entry({ expiry_date: null })) ?? "", /no expiry date/);
+    assert.match(importProblem(entry({ strike_price: 25400 })) ?? "", /strike or a CE\/PE but not both/);
+    assert.match(importProblem(entry({ option_type: "CE" })) ?? "", /strike or a CE\/PE but not both/);
   });
 
   it("keeps an option's import as it was", () => {

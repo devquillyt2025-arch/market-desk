@@ -12,7 +12,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 
-import { niceTicks } from "@/components/StrategyPayoffChart";
+import { niceTicks } from "@/lib/payoffChart";
 import { signedRupee } from "@/components/averaging/ui";
 import type { PayoffCurve } from "@/lib/averaging";
 import { formatCompactINR, formatLevel, pnlColorClass } from "@/lib/format";

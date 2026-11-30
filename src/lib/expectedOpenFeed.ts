@@ -19,8 +19,10 @@ import {
   assembleExpectedOpen,
   EXPECTED_OPEN_MARKETS,
   lastScheduledCloseMs,
+  nextNymexContract,
   nymexContractFor,
   parseMcxQuote,
+  NYMEX_STALE_MS,
   type ExpectedOpenError,
   type ExpectedOpenMarket,
   type ExpectedOpenResult,
@@ -30,7 +32,7 @@ import {
 } from "@/lib/expectedOpen";
 import { istDateString } from "@/lib/calculateStrategy";
 import { fetchYahooChart } from "@/lib/globalMarketsFeed";
-import { parseYahooCandles, parseYahooMeta, priceBefore } from "@/lib/globalMarkets";
+import { candleBefore, parseYahooCandles, parseYahooMeta } from "@/lib/globalMarkets";
 import { contractMonthLabel } from "@/lib/mcxCommodities";
 import type { ContractError, NatgasFuture } from "@/lib/natgasContract";
 import { chooseContract, listNatgasFutures, resetContractChoice } from "@/lib/natgasContractFeed";
@@ -42,6 +44,8 @@ export const EXPECTED_OPEN_TTL_MS = 10_000;
 /** Yahoo keeps 1-minute candles for about a month; asking further back than this would only fail. */
 const MAX_REFERENCE_AGE_MS = 25 * 86_400_000;
 const MAX_REFERENCES = 60;
+/** A holiday or early NYMEX close can leave no candle at MCX's close; use its last candle from the prior session at most. */
+const MAX_CLOSE_FALLBACK_GAP_MS = 24 * 60 * 60_000;
 /** The rupee barely moves in a minute, so one answer serves every poll for that long. */
 const USD_INR_TTL_MS = 60_000;
 
@@ -63,7 +67,7 @@ export type ExpectedOpenDeps = {
 /** How many choices are kept at once: the listed futures and "auto", with room to spare. */
 const MAX_CHOICES = 16;
 
-const references = new Map<string, number>();
+const references = new Map<string, { price: number; asOf: number }>();
 let usdInrCache: { at: number; value: UsdInr } | null = null;
 /** The whole result, and the one being fetched, for each choice of natural gas contract ("" for none: the front month). */
 const cached = new Map<string, { at: number; result: ExpectedOpenResult }>();
@@ -111,24 +115,36 @@ async function usdInrNow(nowMs: number, fetchImpl: typeof fetch): Promise<UsdInr
 }
 
 /**
- * The NYMEX contract's price at `closeMs`, or null while it isn't known yet - Yahoo runs ~10 minutes behind, so for a
- * few minutes after MCX closes the candles for that moment haven't arrived. Only a found price is kept.
+ * The last NYMEX candle completed by `closeMs`, or null while it isn't known yet. A holiday can leave no candle near
+ * MCX's close, so a second, wider query accepts the last candle from the prior session and retains its actual timestamp.
  */
-async function nymexAtClose(symbol: string, closeMs: number, nowMs: number, fetchImpl: typeof fetch): Promise<number | null> {
+async function nymexAtClose(
+  symbol: string,
+  closeMs: number,
+  nowMs: number,
+  fetchImpl: typeof fetch,
+): Promise<{ price: number; asOf: number } | null> {
   const key = `${symbol}@${closeMs}`;
   const known = references.get(key);
   if (known !== undefined) return known;
   if (nowMs - closeMs > MAX_REFERENCE_AGE_MS) return null;
 
-  const from = Math.floor(closeMs / 1000) - 1800;
   const to = Math.floor(closeMs / 1000) + 600;
-  const body = await fetchYahooChart(symbol, `?interval=1m&period1=${from}&period2=${to}`, fetchImpl);
-  const price = priceBefore(parseYahooCandles(body), closeMs);
-  if (price === null) return null;
+  const nearFrom = Math.floor(closeMs / 1000) - 1800;
+  const nearBody = await fetchYahooChart(symbol, `?interval=1m&period1=${nearFrom}&period2=${to}`, fetchImpl);
+  const nearCandles = parseYahooCandles(nearBody);
+  let candle = candleBefore(nearCandles, closeMs);
+  if (!candle && nearCandles.length === 0) {
+    const wideFrom = Math.floor((closeMs - MAX_CLOSE_FALLBACK_GAP_MS) / 1000);
+    const wideBody = await fetchYahooChart(symbol, `?interval=1m&period1=${wideFrom}&period2=${to}`, fetchImpl);
+    candle = candleBefore(parseYahooCandles(wideBody), closeMs, 60_000, MAX_CLOSE_FALLBACK_GAP_MS);
+  }
+  if (!candle) return null;
 
   if (references.size >= MAX_REFERENCES) references.delete(references.keys().next().value as string);
-  references.set(key, price);
-  return price;
+  const reference = { price: candle.close, asOf: candle.startMs + 60_000 };
+  references.set(key, reference);
+  return reference;
 }
 
 type Resolved = Required<Pick<ExpectedOpenDeps, "fetchImpl" | "now" | "getFutures" | "getQuotes" | "getNatgasFutures" | "chooseContract">>;
@@ -184,11 +200,31 @@ async function build(token: string, deps: Resolved, choice: string | null): Prom
       if (!needed.has(input.market) || !input.mcx || !input.nymex) return input;
       // The moment MCX last traded; the scheduled close if Upstox didn't say (otherwise this would wait for ever).
       const closeMs = input.mcx.lastTradeMs ?? lastScheduledCloseMs(nowMs);
-      const [atClose, current] = await Promise.all([
-        nymexAtClose(input.nymex.symbol, closeMs, nowMs, deps.fetchImpl),
-        fetchYahooChart(input.nymex.symbol, "?interval=1d&range=1d", deps.fetchImpl).then(parseYahooMeta),
+      let contract: { symbol: string; label: string } = input.nymex;
+      let [atClose, current] = await Promise.all([
+        nymexAtClose(contract.symbol, closeMs, nowMs, deps.fetchImpl),
+        fetchYahooChart(contract.symbol, "?interval=1d&range=1d", deps.fetchImpl).then(parseYahooMeta),
       ]);
-      return { ...input, nymex: { ...input.nymex, atClose, now: current ? { price: current.price, asOf: current.asOf } : null } };
+      if (!current || nowMs - current.asOf > NYMEX_STALE_MS) {
+        const next = nextNymexContract(contract);
+        if (next) {
+          const nextCurrent = parseYahooMeta(await fetchYahooChart(next.symbol, "?interval=1d&range=1d", deps.fetchImpl));
+          if (nextCurrent && nowMs - nextCurrent.asOf <= NYMEX_STALE_MS) {
+            contract = next;
+            current = nextCurrent;
+            atClose = await nymexAtClose(contract.symbol, closeMs, nowMs, deps.fetchImpl);
+          }
+        }
+      }
+      return {
+        ...input,
+        nymex: {
+          ...contract,
+          atClose: atClose?.price ?? null,
+          atCloseAsOf: atClose?.asOf ?? null,
+          now: current ? { price: current.price, asOf: current.asOf } : null,
+        },
+      };
     }),
   );
   // The rupee rate is asked alongside, once for all markets: the desk shows NYMEX's dollars in rupees too.

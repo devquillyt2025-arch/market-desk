@@ -14,7 +14,7 @@ import { usePriceFlash } from "./usePriceFlash";
 
 export type ItemProps = {
   entry: BoardEntry;
-  /** The recent prices, oldest first - the trace. */
+  /** The day's prices so far, oldest first - the trace. */
   spark: readonly number[];
   /** Whether a change in price is a live tick worth flashing (false while the market is shut or the feed is paused). */
   live: boolean;

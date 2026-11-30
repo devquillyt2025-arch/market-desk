@@ -10,6 +10,7 @@
  * throwing.
  */
 
+import type { DayTrace } from "@/lib/dayTrace";
 import type { Instrument, TradeEntryOptionType, TradeEntrySide } from "@/lib/types";
 import type { WatchQuote, WatchSearchResult } from "@/lib/watchlist";
 
@@ -182,6 +183,10 @@ export type UpstoxWatchlistResult = UpstoxWatchlistSuccess | UpstoxWatchlistErro
 export function isUpstoxWatchlistError(result: UpstoxWatchlistResult): result is UpstoxWatchlistError {
   return "error" in result;
 }
+
+/** What /api/upstox/day-trace returns: each instrument's price from today's open to now, keyed by its watchlist `itemKey` (one with no candles is left out). */
+export type UpstoxDayTraceSuccess = { traces: Record<string, DayTrace>; asOf: number };
+export type UpstoxDayTraceResult = UpstoxDayTraceSuccess | { error: string };
 
 /** What /api/upstox/instrument-search returns, grouped the way the Add popup shows it. */
 export type InstrumentSearchSuccess = { results: { indices: WatchSearchResult[]; commodities: WatchSearchResult[]; stocks: WatchSearchResult[] } };

@@ -324,7 +324,7 @@ function PanelBody({ rows, chains, nowMs, paused }: { rows: PortfolioRow[]; chai
           )}
           {ranked.length > 0 ? (
             <>
-              <ol className="flex flex-col gap-3">
+              <ol className="grid gap-3 xl:grid-cols-2 3xl:grid-cols-3">
                 {visible.map((idea, i) => (
                   <li key={idea.move.action.id} className="min-w-0">
                     <IdeaRow

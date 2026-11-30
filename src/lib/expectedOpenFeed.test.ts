@@ -34,7 +34,7 @@ function quotes(lastTradeMs: number) {
  * Yahoo, as a fake: for each symbol a price at the moment MCX closed (1-minute candles) and a current price (the meta),
  * counting what it was asked.
  */
-function fakeYahoo(prices: Record<string, { atClose: number; now: number }>, opts: { candlesUpTo?: string } = {}) {
+function fakeYahoo(prices: Record<string, { atClose: number; now: number; asOf?: number }>, opts: { candlesUpTo?: string } = {}) {
   const urls: string[] = [];
   const fetchImpl = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -44,12 +44,14 @@ function fakeYahoo(prices: Record<string, { atClose: number; now: number }>, opt
     if (!p) return new Response("not found", { status: 404 });
     if (url.includes("interval=1m")) {
       // Candles every minute up to opts.candlesUpTo (default: past the close), all at the close-time price.
-      const last = opts.candlesUpTo ? at(opts.candlesUpTo) : FRI_CLOSE + 5 * 60_000;
+      const parsedUrl = new URL(url);
+      const first = Number(parsedUrl.searchParams.get("period1"));
+      const last = Math.min(Number(parsedUrl.searchParams.get("period2")), opts.candlesUpTo ? at(opts.candlesUpTo) / 1000 : Infinity);
       const ts: number[] = [];
-      for (let t = FRI_CLOSE - 20 * 60_000; t <= last; t += 60_000) ts.push(Math.floor(t / 60_000) * 60);
+      for (let t = Math.floor(first / 60) * 60; t <= last; t += 60) ts.push(t);
       return Response.json({ chart: { result: [{ timestamp: ts, indicators: { quote: [{ close: ts.map(() => p.atClose) }] } }] } });
     }
-    return Response.json({ chart: { result: [{ meta: { regularMarketPrice: p.now, regularMarketTime: at("2026-11-14T00:41:00+05:30") / 1000, shortName: "x" } }] } });
+    return Response.json({ chart: { result: [{ meta: { regularMarketPrice: p.now, regularMarketTime: (p.asOf ?? at("2026-11-14T00:41:00+05:30")) / 1000, shortName: "x" } }] } });
   }) as typeof fetch;
   return { fetchImpl, urls, windows: () => urls.filter((u) => u.includes("interval=1m")).length, currents: () => urls.filter((u) => u.includes("interval=1d")).length };
 }
@@ -76,6 +78,58 @@ describe("the expected-open feed", () => {
     assert.ok(Math.abs(gas.expectedOpen - 307.9 * (3.236 / 3.255)) < 1e-9);
     assert.ok(Math.abs(crude.expectedOpen - 8372 * (88.52 / 88.7)) < 1e-9);
     assert.equal(gas.contract.expiry, "2026-11-24");
+  });
+
+  it("uses the next NYMEX month when the paired crude contract has expired but the next month is trading", async () => {
+    const now = at("2026-11-23T08:00:00+05:30");
+    const yahoo = fakeYahoo({
+      "CLZ26.NYM": { atClose: 88.7, now: 88.52, asOf: at("2026-11-20T23:50:00+05:30") },
+      "CLF27.NYM": { atClose: 90, now: 90.5, asOf: now - 60_000 },
+    });
+    const onlyCrude = new Map([["CRUDEOIL", { ...FUTURES.get("CRUDEOIL")!, expiry: "2026-11-24" }]]);
+    const result = await getExpectedOpen(
+      "token",
+      deps({
+        fetchImpl: yahoo.fetchImpl,
+        now: () => now,
+        getFutures: async () => onlyCrude,
+        getQuotes: async () => new Map([["MCX_FO|2", { price: 8372, lastTradeMs: at("2026-11-20T23:54:59+05:30") }]]),
+      }),
+    );
+
+    assert.ok(!("error" in result));
+    const crude = result.items.find((item) => item.market === "CRUDEOIL");
+    assert.ok(crude);
+    assert.ok(isExpectedOpenItem(crude));
+    assert.equal(crude.nymex.symbol, "CLF27.NYM");
+    assert.equal(crude.nymex.label, "Jan 27");
+    assert.equal(crude.nymex.now, 90.5);
+    assert.ok(Math.abs(crude.expectedOpen - 8372 * (90.5 / 90)) < 1e-9);
+  });
+
+  it("withholds the estimate when the last prior-session NYMEX candle is too old for MCX's holiday close", async () => {
+    const now = at("2026-11-27T06:49:00+05:30");
+    const lastNymexCandle = at("2026-11-26T04:58:00Z");
+    const yahoo = fakeYahoo(
+      { "NGF27.NYM": { atClose: 3.68, now: 3.72, asOf: now - 60_000 } },
+      { candlesUpTo: "2026-11-26T04:57:00Z" },
+    );
+    const naturalGas = new Map([["NATURALGAS", { ...FUTURES.get("NATURALGAS")!, expiry: "2026-12-24" }]]);
+    const result = await getExpectedOpen(
+      "token",
+      deps({
+        fetchImpl: yahoo.fetchImpl,
+        now: () => now,
+        getFutures: async () => naturalGas,
+        getQuotes: async () => new Map([["MCX_FO|1", { price: 325, lastTradeMs: at("2026-11-26T23:54:50+05:30") }]]),
+      }),
+    );
+
+    assert.ok(!("error" in result));
+    const gas = result.items.find((item) => item.market === "NATURALGAS");
+    assert.ok(gas && !isExpectedOpenItem(gas));
+    assert.equal(gas.reason, "stale_close_price");
+    assert.ok(lastNymexCandle < at("2026-11-26T23:54:50+05:30") - 15 * 60_000);
   });
 
   it("carries the rupee rate with its time, asked once for both markets", async () => {

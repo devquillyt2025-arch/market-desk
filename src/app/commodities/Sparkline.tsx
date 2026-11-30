@@ -9,8 +9,8 @@ const W = 112;
 const H = 48;
 
 /**
- * The last few minutes of a contract's price, drawn as a soft curve over a fading fill. Until two ticks have arrived it
- * is a dotted baseline, so the card doesn't jump when the trace appears.
+ * A contract's price from the session's open to now (or, until its candles are read, the last few minutes), drawn as a soft
+ * curve over a fading fill. With fewer than two prices it is a dotted baseline, so the card doesn't jump when the trace appears.
  */
 export default function Sparkline({ prices, direction, className = "h-12 w-28" }: { prices: readonly number[]; direction: MoveDirection; className?: string }) {
   const gradientId = `spark-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -27,7 +27,7 @@ export default function Sparkline({ prices, direction, className = "h-12 w-28" }
             </linearGradient>
           </defs>
           <path d={shape.area} fill={`url(#${gradientId})`} />
-          <path d={shape.line} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={shape.line} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           <circle cx={shape.end.x} cy={shape.end.y} r="5" fill="currentColor" opacity="0.18" />
           <circle cx={shape.end.x} cy={shape.end.y} r="2.5" fill="currentColor" />
         </>

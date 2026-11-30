@@ -4,17 +4,23 @@
  * Payoff chart for the Analysis tab — hand-drawn SVG rather than Recharts,
  * because the look needs things a chart lib makes awkward: one curve that
  * switches colour at the zero line, tinted profit/loss regions, ±1/2σ bands,
- * and a movable "target" marker.
+ * breakeven marks and a movable "target" marker.
+ *
+ * It is drawn at the pixel size of its box (measured, like the averaging chart), not scaled from a fixed viewBox: a
+ * scaled drawing grows as tall as it is wide, so on a wide window it filled the screen and its labels grew with it.
+ * The height follows the width but stops at 380px (payoffChartHeight), so the chart always fits on one screen and the
+ * type stays 11px.
  */
 
-import { useId, useMemo, useState, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { formatCompactINR } from "@/lib/format";
 import type { CurvePoint } from "@/lib/calculateStrategy";
+import { curveBreakevens, niceTicks, payoffChartHeight } from "@/lib/payoffChart";
 
-const W = 720;
-const H = 340;
-const M = { l: 58, r: 16, t: 30, b: 30 };
+const M = { l: 52, r: 14, t: 36, b: 26 };
+/** Used for the box's height until it has been measured, so nothing jumps when the real width arrives. */
+const FALLBACK_W = 720;
 
 type Props = {
   points: CurvePoint[];
@@ -27,20 +33,22 @@ type Props = {
   showTarget: boolean;
 };
 
-export function niceTicks(lo: number, hi: number, count: number): number[] {
-  const span = hi - lo || 1;
-  const raw = span / count;
-  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
-  const frac = raw / pow;
-  const step = (frac < 1.5 ? 1 : frac < 3.5 ? 2 : frac < 7.5 ? 5 : 10) * pow;
-  const ticks: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(Math.abs(v) < step * 1e-6 ? 0 : v);
-  return ticks;
-}
-
 export default function StrategyPayoffChart({ points, spot, targetSpot, sdPct, targetPnl, showTarget }: Props) {
   const uid = useId().replace(/:/g, "");
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const W = width || FALLBACK_W;
+  const H = payoffChartHeight(W);
 
   const geo = useMemo(() => {
     const xMin = points[0].spot;
@@ -70,13 +78,15 @@ export default function StrategyPayoffChart({ points, spot, targetSpot, sdPct, t
       expiryLine,
       area,
       targetLine: line("target"),
-      xTicks: niceTicks(xMin, xMax, 6),
-      yTicks: niceTicks(yMin, yMax, 5),
+      xTicks: niceTicks(xMin, xMax, Math.min(9, Math.max(3, Math.floor(W / 150)))),
+      yTicks: niceTicks(yMin, yMax, H > 300 ? 6 : 4),
+      breakevens: curveBreakevens(points).slice(0, 3),
     };
-  }, [points]);
+  }, [points, W, H]);
 
   const { x, y } = geo;
   const zeroY = y(0);
+  const plotBottom = H - M.b;
   const inRange = (v: number) => v >= geo.xMin && v <= geo.xMax;
 
   function handleMove(e: PointerEvent<SVGRectElement>) {
@@ -95,131 +105,133 @@ export default function StrategyPayoffChart({ points, spot, targetSpot, sdPct, t
   const sdBands =
     sdPct > 0
       ? [
-          { v: spot * (1 - 2 * sdPct), label: "-2SD" },
-          { v: spot * (1 - sdPct), label: "-1SD" },
-          { v: spot * (1 + sdPct), label: "1SD" },
-          { v: spot * (1 + 2 * sdPct), label: "2SD" },
+          { v: spot * (1 - 2 * sdPct), label: "−2σ" },
+          { v: spot * (1 - sdPct), label: "−1σ" },
+          { v: spot * (1 + sdPct), label: "+1σ" },
+          { v: spot * (1 + 2 * sdPct), label: "+2σ" },
         ].filter((b) => inRange(b.v))
       : [];
 
+  // The spot label is a pill centred on the spot line, kept inside the plot at either edge.
+  const spotText = `Spot ${spot.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const spotPillW = spotText.length * 6.4 + 16;
+  const spotPillX = Math.min(Math.max(x(spot) - spotPillW / 2, M.l), W - M.r - spotPillW);
+
+  const tooltipLeft = hoverPoint ? Math.min(Math.max(x(hoverPoint.spot), 84), W - 84) : 0;
+
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full select-none" role="img" aria-label="Strategy payoff chart">
-        <defs>
-          <clipPath id={`${uid}-above`}>
-            <rect x={0} y={0} width={W} height={Math.max(zeroY, 0)} />
-          </clipPath>
-          <clipPath id={`${uid}-below`}>
-            <rect x={0} y={Math.max(zeroY, 0)} width={W} height={H} />
-          </clipPath>
-        </defs>
+    <div ref={wrap} className="relative w-full" style={{ height: H }}>
+      {width > 0 && (
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block select-none" role="img" aria-label="Strategy payoff chart">
+          <defs>
+            <clipPath id={`${uid}-above`}>
+              <rect x={0} y={0} width={W} height={Math.max(zeroY, 0)} />
+            </clipPath>
+            <clipPath id={`${uid}-below`}>
+              <rect x={0} y={Math.max(zeroY, 0)} width={W} height={H} />
+            </clipPath>
+            {/* Fades toward the zero line, so the tint reads as depth, not as a flat block. */}
+            <linearGradient id={`${uid}-gain`} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={M.t} y2={Math.max(zeroY, M.t + 1)}>
+              <stop offset="0" style={{ stopColor: "var(--profit)", stopOpacity: 0.3 }} />
+              <stop offset="1" style={{ stopColor: "var(--profit)", stopOpacity: 0.03 }} />
+            </linearGradient>
+            <linearGradient id={`${uid}-pain`} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={Math.min(zeroY, plotBottom - 1)} y2={plotBottom}>
+              <stop offset="0" style={{ stopColor: "var(--loss)", stopOpacity: 0.04 }} />
+              <stop offset="1" style={{ stopColor: "var(--loss)", stopOpacity: 0.34 }} />
+            </linearGradient>
+          </defs>
 
-        {/* ±1/2σ bands */}
-        {sdBands.length === 4 && (
-          <>
-            <rect
-              x={x(sdBands[0].v)}
-              y={M.t}
-              width={x(sdBands[3].v) - x(sdBands[0].v)}
-              height={H - M.t - M.b}
-              className="fill-muted-foreground/5"
-            />
-            <rect
-              x={x(sdBands[1].v)}
-              y={M.t}
-              width={x(sdBands[2].v) - x(sdBands[1].v)}
-              height={H - M.t - M.b}
-              className="fill-muted-foreground/5"
-            />
-          </>
-        )}
-        {sdBands.map((b) => (
-          <g key={b.label}>
-            <line x1={x(b.v)} x2={x(b.v)} y1={M.t} y2={H - M.b} className="stroke-border" strokeDasharray="2 3" />
-            <text x={x(b.v)} y={M.t - 8} textAnchor="middle" className="fill-muted-foreground text-[10px]">
-              {b.label}
+          {/* ±1/2σ bands */}
+          {sdBands.length === 4 && (
+            <>
+              <rect x={x(sdBands[0].v)} y={M.t} width={x(sdBands[3].v) - x(sdBands[0].v)} height={plotBottom - M.t} className="fill-muted-foreground/5" />
+              <rect x={x(sdBands[1].v)} y={M.t} width={x(sdBands[2].v) - x(sdBands[1].v)} height={plotBottom - M.t} className="fill-muted-foreground/5" />
+            </>
+          )}
+          {sdBands.map((b) => (
+            <g key={b.label}>
+              <line x1={x(b.v)} x2={x(b.v)} y1={M.t} y2={plotBottom} className="stroke-border" strokeDasharray="2 4" />
+              <text x={x(b.v)} y={M.t - 6} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+                {b.label}
+              </text>
+            </g>
+          ))}
+
+          {/* grid + axes */}
+          {geo.yTicks.map((t) => (
+            <g key={`y${t}`}>
+              <line x1={M.l} x2={W - M.r} y1={y(t)} y2={y(t)} className="stroke-border/50" />
+              <text x={M.l - 8} y={y(t) + 3.5} textAnchor="end" className="fill-muted-foreground font-mono text-[11px]">
+                {formatCompactINR(t)}
+              </text>
+            </g>
+          ))}
+          {geo.xTicks.map((t) => (
+            <text key={`x${t}`} x={x(t)} y={H - 8} textAnchor="middle" className="fill-muted-foreground font-mono text-[11px]">
+              {Math.round(t).toLocaleString("en-IN")}
             </text>
-          </g>
-        ))}
+          ))}
 
-        {/* grid + axes */}
-        {geo.yTicks.map((t) => (
-          <g key={`y${t}`}>
-            <line x1={M.l} x2={W - M.r} y1={y(t)} y2={y(t)} className="stroke-border/60" />
-            <text x={M.l - 8} y={y(t) + 3} textAnchor="end" className="fill-muted-foreground text-[10px]">
-              {formatCompactINR(t)}
-            </text>
-          </g>
-        ))}
-        {geo.xTicks.map((t) => (
-          <text key={`x${t}`} x={x(t)} y={H - 10} textAnchor="middle" className="fill-muted-foreground text-[10px]">
-            {Math.round(t).toLocaleString("en-IN")}
-          </text>
-        ))}
+          {/* profit / loss tints and the expiry curve, split at zero */}
+          <path d={geo.area} clipPath={`url(#${uid}-above)`} fill={`url(#${uid}-gain)`} />
+          <path d={geo.area} clipPath={`url(#${uid}-below)`} fill={`url(#${uid}-pain)`} />
+          <line x1={M.l} x2={W - M.r} y1={zeroY} y2={zeroY} className="stroke-muted-foreground/60" />
+          <path d={geo.expiryLine} clipPath={`url(#${uid}-above)`} fill="none" strokeWidth={2.25} strokeLinejoin="round" className="stroke-profit" />
+          <path d={geo.expiryLine} clipPath={`url(#${uid}-below)`} fill="none" strokeWidth={2.25} strokeLinejoin="round" className="stroke-danger-fg" />
+          <path d={geo.targetLine} fill="none" strokeWidth={2.25} strokeLinejoin="round" className="stroke-accent" />
 
-        {/* profit / loss tints and the expiry curve, split at zero */}
-        <path d={geo.area} clipPath={`url(#${uid}-above)`} className="fill-profit/15" />
-        <path d={geo.area} clipPath={`url(#${uid}-below)`} className="fill-loss/20" />
-        <line x1={M.l} x2={W - M.r} y1={zeroY} y2={zeroY} className="stroke-muted-foreground/60" />
-        <path
-          d={geo.expiryLine}
-          clipPath={`url(#${uid}-above)`}
-          fill="none"
-          strokeWidth={2.5}
-          strokeLinejoin="round"
-          className="stroke-profit"
-        />
-        <path
-          d={geo.expiryLine}
-          clipPath={`url(#${uid}-below)`}
-          fill="none"
-          strokeWidth={2.5}
-          strokeLinejoin="round"
-          className="stroke-danger-fg"
-        />
-        <path d={geo.targetLine} fill="none" strokeWidth={2.5} strokeLinejoin="round" className="stroke-accent" />
+          {/* breakevens: where the expiry curve crosses zero */}
+          {geo.breakevens.map((b) => (
+            <g key={`be${b}`}>
+              <title>{`Breakeven ${Math.round(b).toLocaleString("en-IN")}`}</title>
+              <circle cx={x(b)} cy={zeroY} r={4} className="fill-background stroke-foreground" strokeWidth={1.75} />
+            </g>
+          ))}
 
-        {/* current spot */}
-        {inRange(spot) && (
-          <g>
-            <line x1={x(spot)} x2={x(spot)} y1={M.t} y2={H - M.b} className="stroke-foreground/70" />
-            <text x={x(spot)} y={M.t - 16} textAnchor="middle" className="fill-foreground text-[10px] font-semibold">
-              Spot {spot.toFixed(2)}
-            </text>
-          </g>
-        )}
+          {/* current spot */}
+          {inRange(spot) && (
+            <g>
+              <line x1={x(spot)} x2={x(spot)} y1={M.t} y2={plotBottom} className="stroke-foreground/60" />
+              <rect x={spotPillX} y={2} width={spotPillW} height={17} rx={5} className="fill-card stroke-border" />
+              <text x={spotPillX + spotPillW / 2} y={14} textAnchor="middle" className="fill-foreground text-[11px] font-semibold">
+                {spotText}
+              </text>
+            </g>
+          )}
 
-        {/* target marker */}
-        {showTarget && inRange(targetSpot) && (
-          <g>
-            <line x1={x(targetSpot)} x2={x(targetSpot)} y1={M.t} y2={H - M.b} className="stroke-accent/50" strokeDasharray="4 3" />
-            <circle cx={x(targetSpot)} cy={y(targetPnl)} r={5} className="fill-accent stroke-background" strokeWidth={2} />
-          </g>
-        )}
+          {/* target marker */}
+          {showTarget && inRange(targetSpot) && (
+            <g>
+              <line x1={x(targetSpot)} x2={x(targetSpot)} y1={M.t} y2={plotBottom} className="stroke-accent/50" strokeDasharray="4 3" />
+              <circle cx={x(targetSpot)} cy={y(targetPnl)} r={9} className="fill-accent/20" />
+              <circle cx={x(targetSpot)} cy={y(targetPnl)} r={4.5} className="fill-accent stroke-background" strokeWidth={2} />
+            </g>
+          )}
 
-        {/* hover crosshair */}
-        {hoverPoint && (
-          <g pointerEvents="none">
-            <line x1={x(hoverPoint.spot)} x2={x(hoverPoint.spot)} y1={M.t} y2={H - M.b} className="stroke-muted-foreground/60" />
-            <circle cx={x(hoverPoint.spot)} cy={y(hoverPoint.expiry)} r={3.5} className="fill-foreground" />
-            <circle cx={x(hoverPoint.spot)} cy={y(hoverPoint.target)} r={3.5} className="fill-accent" />
-          </g>
-        )}
-        <rect
-          x={M.l}
-          y={M.t}
-          width={W - M.l - M.r}
-          height={H - M.t - M.b}
-          fill="transparent"
-          onPointerMove={handleMove}
-          onPointerLeave={() => setHover(null)}
-        />
-      </svg>
+          {/* hover crosshair */}
+          {hoverPoint && (
+            <g pointerEvents="none">
+              <line x1={x(hoverPoint.spot)} x2={x(hoverPoint.spot)} y1={M.t} y2={plotBottom} className="stroke-muted-foreground/60" />
+              <circle cx={x(hoverPoint.spot)} cy={y(hoverPoint.expiry)} r={3.5} className="fill-foreground" />
+              <circle cx={x(hoverPoint.spot)} cy={y(hoverPoint.target)} r={3.5} className="fill-accent" />
+            </g>
+          )}
+          <rect
+            x={M.l}
+            y={M.t}
+            width={W - M.l - M.r}
+            height={plotBottom - M.t}
+            fill="transparent"
+            onPointerMove={handleMove}
+            onPointerLeave={() => setHover(null)}
+          />
+        </svg>
+      )}
 
       {hoverPoint && (
         <div
-          className="pointer-events-none absolute top-8 z-10 -translate-x-1/2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-lg"
-          style={{ left: `${(x(hoverPoint.spot) / W) * 100}%` }}
+          className="pointer-events-none absolute top-10 z-10 -translate-x-1/2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs shadow-lg"
+          style={{ left: tooltipLeft }}
         >
           <div className="font-medium">{hoverPoint.spot.toFixed(1)}</div>
           <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap">

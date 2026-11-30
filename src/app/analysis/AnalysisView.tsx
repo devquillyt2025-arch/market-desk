@@ -52,6 +52,7 @@ import {
   INSTRUMENT_LABELS,
   ORDER_QUANTITY_PER_LOT,
   STRIKE_STEPS,
+  isCommodityInstrument,
   type Instrument,
   type TradeEntry,
 } from "@/lib/types";
@@ -198,11 +199,33 @@ function ImportMenu({ onPick }: { onPick: (source: ImportSource | "file") => voi
   );
 }
 
-function Tile({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+/**
+ * One figure of the summary: a list row everywhere. In the side panel (xl and up) the two outcome figures - `hero` - become a
+ * pair of boxes above the rest, which stay full-width rows.
+ */
+function Tile({
+  label,
+  children,
+  hint,
+  hero = false,
+  sideOnly = false,
+}: {
+  label: string;
+  children: React.ReactNode;
+  hint?: string;
+  hero?: boolean;
+  /** Shown only in the side panel (xl and up): the Greeks tab already carries these on a narrower window. */
+  sideOnly?: boolean;
+}) {
   return (
-    <div className="flex items-baseline justify-between gap-2 border-b border-border py-2.5" title={hint}>
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-right font-mono text-sm font-semibold tabular-nums">{children}</dd>
+    <div
+      className={`items-baseline justify-between gap-2 border-b border-border py-2.5 ${sideOnly ? "hidden xl:flex" : "flex"} ${
+        hero ? "xl:flex-col xl:items-start xl:justify-start xl:gap-0.5 xl:rounded-lg xl:border xl:bg-muted/40 xl:px-3 xl:py-2.5" : "xl:col-span-2"
+      }`}
+      title={hint}
+    >
+      <dt className="text-sm text-muted-foreground xl:text-xs">{label}</dt>
+      <dd className={`text-right font-mono text-sm font-semibold tabular-nums ${hero ? "xl:text-left" : ""}`}>{children}</dd>
     </div>
   );
 }
@@ -460,8 +483,22 @@ export default function AnalysisView() {
   const chainSpot = lastSeenSpot?.value ?? null;
   const spotIsLast = chainsDown && lastSeenSpot !== null;
 
+  // A commodity future is its own underlying (its options are written on it). When no option chain can give the price - the options
+  // all expire before the future does - the future's own quote is the commodity's price, instead of "waiting for the spot" for good.
+  let ownFutureSpot: number | null = null;
+  if (isCommodityInstrument(instrument)) {
+    for (const l of legs) {
+      if (l.type !== "FUT" || l.expiry < today) continue;
+      const quote = futureQuotes[`${instrument}|${l.expiry}`];
+      if (quote && !isUpstoxFutureQuoteError(quote) && quote.ltp > 0) {
+        ownFutureSpot = quote.ltp;
+        break;
+      }
+    }
+  }
+
   const overrideNum = Number(spotOverride);
-  const spot = overrideNum > 0 ? overrideNum : chainSpot;
+  const spot = overrideNum > 0 ? overrideNum : (chainSpot ?? ownFutureSpot);
 
   // --- Legs ------------------------------------------------------------------
 
@@ -484,10 +521,16 @@ export default function AnalysisView() {
     [chains, futureQuotes, instrument],
   );
 
-  /** How far a future trades above the index (its quote less the index level of its expiry's chain) - null until both have loaded. */
+  /**
+   * How far a future trades above its underlying (its quote less the level of its expiry's chain) - null until both have loaded.
+   * A commodity future IS its underlying: with no chain to measure against there is no gap, so its own quote is enough.
+   */
   const futureBasisFor = useCallback(
-    (leg: Pick<DraftLeg, "expiry">) =>
-      futureBasisOf(quoteFor({ expiry: leg.expiry, strike: 0, type: "FUT" }).ltp, spotOfRows(chains[`${instrument}|${leg.expiry}`])),
+    (leg: Pick<DraftLeg, "expiry">) => {
+      const ltp = quoteFor({ expiry: leg.expiry, strike: 0, type: "FUT" }).ltp;
+      const basis = futureBasisOf(ltp, spotOfRows(chains[`${instrument}|${leg.expiry}`]));
+      return basis ?? (isCommodityInstrument(instrument) && ltp !== null ? 0 : null);
+    },
     [quoteFor, chains, instrument],
   );
 
@@ -667,7 +710,7 @@ export default function AnalysisView() {
     [dropsExpired, nowMs, instrument],
   );
   const leftOutCount = legs.filter((l) => l.enabled && isLeftOut(l)).length;
-  // A future is measured against the index, so until its own quote and its expiry's chain have both arrived it can't be placed.
+  // A future is measured against its underlying, so until its own quote (and, for an index, its expiry's chain) has arrived it can't be placed.
   const isWaiting = (l: DraftLeg) => l.enabled && l.type === "FUT" && !isLeftOut(l) && futureBasisFor(l) === null;
   const waitingCount = legs.filter(isWaiting).length;
 
@@ -786,9 +829,16 @@ export default function AnalysisView() {
     });
 
   const hasLegs = priced.length > 0;
-  // What an index future is measured against - said once, under the legs, because the curves depend on it.
+  // What a future is measured against - said once, under the legs, because the curves depend on it.
   const futureLeg = priced.find(isFutureLeg);
-  const futureNote = futureLeg
+  // A future has no volatility of its own - it takes the at-the-money one from its expiry's option chain. With no chain (a commodity
+  // whose options have all expired) it would silently fall back to a flat 15%, so the odds and the ±σ bands are left out instead.
+  const volUnknown = priced.some((l) => isFutureLeg(l) && !(l.chainIv != null && l.chainIv > 0));
+  const futureNote = futureLeg && isCommodityInstrument(instrument)
+    ? `${INSTRUMENT_LABELS[instrument]} future is measured against its own price: its options are written on it, so there is no index and no gap to close. It has no premium, so it adds nothing to Net Premium.${
+        volUnknown ? " Its option chain isn't available, so there is no volatility to work out the probability of profit from - it is left out." : ""
+      }`
+    : futureLeg
     ? `${INSTRUMENT_LABELS[instrument]} future is measured against the index: it trades ${Math.abs(Math.round(futureLeg.basis ?? 0)).toLocaleString("en-IN")} points ${
         (futureLeg.basis ?? 0) >= 0 ? "above" : "below"
       } it today, a gap that closes to nothing by ${new Date(`${futureLeg.expiry}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" })}, and the curves for later dates include that. It has no premium, so it adds nothing to Net Premium.`
@@ -867,14 +917,14 @@ export default function AnalysisView() {
             </div>
             <div className="w-36">
               <label htmlFor="spot" className="mb-1 block text-xs text-muted-foreground">
-                Spot {overrideNum > 0 ? "(manual)" : chainSpot ? (spotIsLast ? "(last)" : "(live)") : ""}
+                Spot {overrideNum > 0 ? "(manual)" : chainSpot ? (spotIsLast ? "(last)" : "(live)") : ownFutureSpot ? "(future)" : ""}
               </label>
               <input
                 id="spot"
                 type="number"
                 inputMode="decimal"
                 value={spotOverride}
-                placeholder={chainSpot ? chainSpot.toFixed(2) : "Enter spot"}
+                placeholder={spot ? spot.toFixed(2) : "Enter spot"}
                 onChange={(e) => setSpotOverride(e.target.value)}
                 className={`${INPUT_CLASS} font-mono tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`}
               />
@@ -1101,292 +1151,309 @@ export default function AnalysisView() {
           </p>
         ) : (
           <>
-            <dl className="mt-2 grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-              <Tile
-                label="Max Profit"
-                hint={
-                  futureLeg && metrics.maxProfit !== null
-                    ? "Best P&L at the earliest expiry. With a short future that is only reached if the index fell to zero."
-                    : "Best P&L at the earliest expiry"
-                }
-              >
-                {metrics.maxProfit === null ? (
-                  <span className="text-profit">Unlimited</span>
-                ) : (
-                  <span className="text-profit">
-                    {signed(metrics.maxProfit)}
-                    {pctOf(metrics.maxProfit)}
-                  </span>
-                )}
-              </Tile>
-              <Tile label="Max Loss" hint="Worst P&L at the earliest expiry">
-                {metrics.maxLoss === null ? (
-                  <span className="text-danger-fg">Unlimited</span>
-                ) : (
-                  <span className="text-danger-fg">
-                    {signed(-metrics.maxLoss)}
-                    {pctOf(-metrics.maxLoss)}
-                  </span>
-                )}
-              </Tile>
-              <Tile label="Funds Needed" hint="Margin from Upstox if available, otherwise the net premium you pay">
-                {fundsNeeded === null ? "—" : formatCompactINR(fundsNeeded)}
-              </Tile>
-              <Tile label="Margin Needed" hint="SPAN + exposure for the whole basket, hedges netted (Upstox)">
-                {marginNeeded === null ? "—" : formatINR(marginNeeded)}
-              </Tile>
-              <Tile label="Risk / Reward" hint="Max loss ÷ max profit — click 1/x to flip it">
-                <span className="inline-flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setInvertRR((v) => !v)}
-                    className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted"
-                  >
-                    {invertRR ? "x" : "1/x"}
-                  </button>
-                  {rrValue === null ? "—" : rrValue.toFixed(2)}
-                </span>
-              </Tile>
-              <Tile label="POP" hint="Market-implied probability that the strategy is profitable at expiry">
-                {metrics.pop === null ? "—" : `${(metrics.pop * 100).toFixed(0)}%`}
-              </Tile>
-              <Tile label="Breakeven" hint="Underlying level(s) where expiry P&L crosses zero">
-                {metrics.breakevens.length === 0
-                  ? "—"
-                  : metrics.breakevens
-                      .slice(0, 3)
-                      .map((b) => `${Math.round(b).toLocaleString("en-IN")} (${pctText(((b - spot) / spot) * 100)})`)
-                      .join(", ")}
-              </Tile>
-              <Tile label="Net Premium">{netPremiumText}</Tile>
-              <Tile label="Days to expiry">{totalDays}D</Tile>
-            </dl>
-
-            <div role="tablist" className="mt-5 flex gap-5 overflow-x-auto overflow-y-hidden border-b border-border">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`-mb-px whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
-                    tab === t.id
-                      ? "border-accent text-accent"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
+            {/* Stacked under 1280px (summary, then the tabs). From xl the summary is a side panel beside the chart. */}
+            <div className="mt-2 grid gap-x-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+              <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-3 xl:sticky xl:top-28 xl:col-start-2 xl:row-start-1 xl:grid-cols-2 xl:content-start xl:gap-x-2.5 xl:gap-y-1 xl:rounded-xl xl:border xl:border-border xl:bg-card xl:p-3">
+                <Tile
+                  label="Max Profit"
+                  hero
+                  hint={
+                    futureLeg && metrics.maxProfit !== null
+                      ? "Best P&L at the earliest expiry. With a short future that is only reached if the price fell to zero."
+                      : "Best P&L at the earliest expiry"
+                  }
                 >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+                  {metrics.maxProfit === null ? (
+                    <span className="text-profit">Unlimited</span>
+                  ) : (
+                    <span className="text-profit">
+                      {signed(metrics.maxProfit)}
+                      {pctOf(metrics.maxProfit)}
+                    </span>
+                  )}
+                </Tile>
+                <Tile label="Max Loss" hero hint="Worst P&L at the earliest expiry">
+                  {metrics.maxLoss === null ? (
+                    <span className="text-danger-fg">Unlimited</span>
+                  ) : (
+                    <span className="text-danger-fg">
+                      {signed(-metrics.maxLoss)}
+                      {pctOf(-metrics.maxLoss)}
+                    </span>
+                  )}
+                </Tile>
+                <Tile label="Funds Needed" hint="Margin from Upstox if available, otherwise the net premium you pay">
+                  {fundsNeeded === null ? "—" : formatCompactINR(fundsNeeded)}
+                </Tile>
+                <Tile label="Margin Needed" hint="SPAN + exposure for the whole basket, hedges netted (Upstox)">
+                  {marginNeeded === null ? "—" : formatINR(marginNeeded)}
+                </Tile>
+                <Tile label="Risk / Reward" hint="Max loss ÷ max profit — click 1/x to flip it">
+                  <span className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInvertRR((v) => !v)}
+                      className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted"
+                    >
+                      {invertRR ? "x" : "1/x"}
+                    </button>
+                    {rrValue === null ? "—" : rrValue.toFixed(2)}
+                  </span>
+                </Tile>
+                <Tile
+                  label="POP"
+                  hint={volUnknown ? "Needs the volatility of the option chain, which isn't available for this expiry" : "Market-implied probability that the strategy is profitable at expiry"}
+                >
+                  {metrics.pop === null || volUnknown ? "—" : `${(metrics.pop * 100).toFixed(0)}%`}
+                </Tile>
+                <Tile label="Breakeven" hint="Underlying level(s) where expiry P&L crosses zero">
+                  {metrics.breakevens.length === 0
+                    ? "—"
+                    : metrics.breakevens
+                        .slice(0, 3)
+                        .map((b) => `${Math.round(b).toLocaleString("en-IN")} (${pctText(((b - spot) / spot) * 100)})`)
+                        .join(", ")}
+                </Tile>
+                <Tile label="Net Premium">{netPremiumText}</Tile>
+                <Tile label="Days to expiry">{totalDays}D</Tile>
+                <Tile sideOnly label="Net Delta" hint="₹ gained per 1-point move in the underlying, at the target on the target date">
+                  {greeks.delta.toFixed(1)}
+                </Tile>
+                <Tile sideOnly label="Theta / day" hint="Time decay per calendar day, at the target on the target date - positive means you earn it">
+                  <span className={pnlTone(greeks.theta)}>{whole(greeks.theta)}</span>
+                </Tile>
+                <Tile sideOnly label="Vega / 1% IV" hint="P&L for a 1-point rise in implied volatility, at the target on the target date">
+                  {whole(greeks.vega)}
+                </Tile>
+              </dl>
 
-            {tab === "chart" && (
-              <div className="mt-4">
-                <div className="mb-2 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-0.5 w-5 rounded bg-gradient-to-r from-profit to-danger-fg" /> On Expiry
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-0.5 w-5 rounded bg-accent-solid" /> On Target Date
-                  </span>
+              <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+                <div role="tablist" className="mt-5 flex gap-5 overflow-x-auto overflow-y-hidden border-b border-border xl:mt-0">
+                  {TABS.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === t.id}
+                      onClick={() => setTab(t.id)}
+                      className={`-mb-px whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
+                        tab === t.id
+                          ? "border-accent text-accent"
+                          : "border-transparent text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
                 </div>
 
-                <StrategyPayoffChart
-                  points={curves}
-                  spot={spot}
-                  targetSpot={targetSpot}
-                  sdPct={metrics.sdPct}
-                  targetPnl={targetPnl}
-                  showTarget
-                />
-
-                <div className="mt-1 flex justify-center">
-                  <span
-                    className={`rounded-md px-3 py-1 text-xs font-semibold ${targetPnl >= 0 ? "bg-profit text-bg-base" : "bg-danger text-white"}`}
-                  >
-                    Projected {targetPnl >= 0 ? "profit" : "loss"}: {signed(targetPnl)}
-                    {pctBase && pctBase > 0 ? ` (${pctText((targetPnl / pctBase) * 100)})` : ""}
-                  </span>
-                </div>
-
-                {/*
-                  Side by side, the two columns share their rows (subgrid) instead of
-                  stacking independently: the target column's header holds a Stepper
-                  (~34px, and wraps when the column is narrow) while the date column's is
-                  a single line of text, so as separate stacks the two sliders sat at
-                  different heights. Sharing rows keeps header / slider / caption lined up
-                  whatever either side does.
-                */}
-                <div className="mt-5 grid gap-5 lg:grid-cols-2 lg:gap-y-0">
-                  <div className="lg:row-span-3 lg:grid lg:grid-rows-subgrid">
-                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
-                      <span className="whitespace-nowrap">
-                        <span className="text-muted-foreground">{INSTRUMENT_LABELS[instrument]} Target</span>{" "}
-                        <button
-                          type="button"
-                          onClick={() => setTargetSpotInput(null)}
-                          className="font-medium text-accent hover:underline"
-                        >
-                          Reset
-                        </button>
+                {tab === "chart" && (
+                  <div className="mt-4">
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-4">
+                        <span className="flex items-center gap-1.5">
+                          <span className="h-0.5 w-5 rounded bg-gradient-to-r from-profit to-danger-fg" /> On Expiry
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="h-0.5 w-5 rounded bg-accent-solid" /> On Target Date
+                        </span>
+                      </div>
+                      <span
+                        className={`rounded-md px-3 py-1 text-xs font-semibold ${targetPnl >= 0 ? "bg-profit text-bg-base" : "bg-danger text-white"}`}
+                      >
+                        Projected {targetPnl >= 0 ? "profit" : "loss"}: {signed(targetPnl)}
+                        {pctBase && pctBase > 0 ? ` (${pctText((targetPnl / pctBase) * 100)})` : ""}
                       </span>
-                      <span className="ml-auto flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">{pctText(((targetSpot - spot) / spot) * 100)}</span>
-                        <Stepper
-                          value={Math.round(targetSpot * 10) / 10}
-                          step={step}
-                          min={1}
-                          // Important: INPUT_CLASS's own w-full otherwise wins, which stretched this to 215px and forced the header to wrap.
-                          width="w-20!"
-                          onChange={setTargetSpotInput}
+                    </div>
+
+                    <StrategyPayoffChart
+                      points={curves}
+                      spot={spot}
+                      targetSpot={targetSpot}
+                      sdPct={volUnknown ? 0 : metrics.sdPct}
+                      targetPnl={targetPnl}
+                      showTarget
+                    />
+
+                    {/*
+                      Side by side, the two columns share their rows (subgrid) instead of
+                      stacking independently: the target column's header holds a Stepper
+                      (~34px, and wraps when the column is narrow) while the date column's is
+                      a single line of text, so as separate stacks the two sliders sat at
+                      different heights. Sharing rows keeps header / slider / caption lined up
+                      whatever either side does.
+                    */}
+                    <div className="mt-4 grid gap-5 lg:grid-cols-2 lg:gap-y-0">
+                      <div className="lg:row-span-3 lg:grid lg:grid-rows-subgrid">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
+                          <span className="whitespace-nowrap">
+                            <span className="text-muted-foreground">{INSTRUMENT_LABELS[instrument]} Target</span>{" "}
+                            <button
+                              type="button"
+                              onClick={() => setTargetSpotInput(null)}
+                              className="font-medium text-accent hover:underline"
+                            >
+                              Reset
+                            </button>
+                          </span>
+                          <span className="ml-auto flex items-center gap-2">
+                            <span className="text-xs text-muted-foreground">{pctText(((targetSpot - spot) / spot) * 100)}</span>
+                            <Stepper
+                              value={Math.round(targetSpot * 10) / 10}
+                              step={step}
+                              min={1}
+                              // Important: INPUT_CLASS's own w-full otherwise wins, which stretched this to 215px and forced the header to wrap.
+                              width="w-20!"
+                              onChange={setTargetSpotInput}
+                            />
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={Math.floor(domain[0])}
+                          max={Math.ceil(domain[1])}
+                          step={1}
+                          value={Math.min(Math.max(targetSpot, domain[0]), domain[1])}
+                          onChange={(e) => setTargetSpotInput(Number(e.target.value))}
+                          className="w-full accent-accent"
+                          aria-label="Target spot"
                         />
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={Math.floor(domain[0])}
-                      max={Math.ceil(domain[1])}
-                      step={1}
-                      value={Math.min(Math.max(targetSpot, domain[0]), domain[1])}
-                      onChange={(e) => setTargetSpotInput(Number(e.target.value))}
-                      className="w-full accent-accent"
-                      aria-label="Target spot"
-                    />
-                  </div>
+                      </div>
 
-                  <div className="lg:row-span-3 lg:grid lg:grid-rows-subgrid">
-                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
-                      <span className="whitespace-nowrap">
-                        <span className="text-muted-foreground">Date: {totalDays - day}D to expiry</span>{" "}
-                        <button
-                          type="button"
-                          onClick={() => setDayIndex(0)}
-                          className="font-medium text-accent hover:underline"
-                        >
-                          Reset
-                        </button>
-                      </span>
-                      <span className="ml-auto font-mono text-xs text-muted-foreground">{dateLabel(targetMs)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={Math.max(totalDays, 1)}
-                      step={1}
-                      value={day}
-                      disabled={totalDays === 0}
-                      onChange={(e) => setDayIndex(Number(e.target.value))}
-                      className="w-full accent-accent disabled:opacity-40"
-                      aria-label="Target date"
-                    />
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Today</span>
-                      <span>
-                        {new Date(`${istDateString(metrics.expiryMs)}T00:00:00Z`).toLocaleDateString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          timeZone: "UTC",
-                        })}{" "}
-                        expiry
-                      </span>
+                      <div className="lg:row-span-3 lg:grid lg:grid-rows-subgrid">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
+                          <span className="whitespace-nowrap">
+                            <span className="text-muted-foreground">Date: {totalDays - day}D to expiry</span>{" "}
+                            <button
+                              type="button"
+                              onClick={() => setDayIndex(0)}
+                              className="font-medium text-accent hover:underline"
+                            >
+                              Reset
+                            </button>
+                          </span>
+                          <span className="ml-auto font-mono text-xs text-muted-foreground">{dateLabel(targetMs)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={Math.max(totalDays, 1)}
+                          step={1}
+                          value={day}
+                          disabled={totalDays === 0}
+                          onChange={(e) => setDayIndex(Number(e.target.value))}
+                          className="w-full accent-accent disabled:opacity-40"
+                          aria-label="Target date"
+                        />
+                        <div className="flex justify-between text-xs text-muted-foreground">
+                          <span>Today</span>
+                          <span>
+                            {new Date(`${istDateString(metrics.expiryMs)}T00:00:00Z`).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              timeZone: "UTC",
+                            })}{" "}
+                            expiry
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
+                )}
 
-            {tab === "payoff" && (
-              <PayoffTable
-                spot={spot}
-                step={step * 2}
-                pnlAtExpiry={(s) => strategyPnl(priced, s, metrics.expiryMs)}
-                pnlAtTarget={(s) => strategyPnl(priced, s, targetMs)}
-                targetLabel={dateLabel(targetMs)}
-                base={pctBase}
-              />
-            )}
+                {tab === "payoff" && (
+                  <PayoffTable
+                    spot={spot}
+                    step={step * 2}
+                    pnlAtExpiry={(s) => strategyPnl(priced, s, metrics.expiryMs)}
+                    pnlAtTarget={(s) => strategyPnl(priced, s, targetMs)}
+                    targetLabel={dateLabel(targetMs)}
+                    base={pctBase}
+                  />
+                )}
 
-            {tab === "pnl" && (
-              <PnlMatrix
-                spot={spot}
-                sdPct={metrics.sdPct}
-                today={today}
-                totalDays={totalDays}
-                nowMs={nowMs}
-                expiryMs={metrics.expiryMs}
-                instrument={instrument}
-                pnl={(s, ms) => strategyPnl(priced, s, ms)}
-              />
-            )}
+                {tab === "pnl" && (
+                  <PnlMatrix
+                    spot={spot}
+                    sdPct={metrics.sdPct}
+                    today={today}
+                    totalDays={totalDays}
+                    nowMs={nowMs}
+                    expiryMs={metrics.expiryMs}
+                    instrument={instrument}
+                    pnl={(s, ms) => strategyPnl(priced, s, ms)}
+                  />
+                )}
 
-            {tab === "greeks" && (
-              <div className="mt-4">
-                <p className="mb-3 text-xs text-muted-foreground">
-                  At {targetSpot.toFixed(1)} on {dateLabel(targetMs)} — move the target on the chart tab to see how they shift.
-                </p>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-sm">
-                    <thead>
-                      <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                        <th className="py-2 pr-3 font-medium">Leg</th>
-                        <th className="px-3 py-2 text-right font-medium">Delta</th>
-                        <th className="px-3 py-2 text-right font-medium">Gamma</th>
-                        <th className="px-3 py-2 text-right font-medium">Theta (₹/day)</th>
-                        <th className="px-3 py-2 text-right font-medium">Vega (₹/1% IV)</th>
-                        <th className="py-2 pl-3 text-right font-medium">IV</th>
-                      </tr>
-                    </thead>
-                    <tbody className="font-mono tabular-nums">
-                      {priced.map((l) => {
-                        const g = legGreeks(l, targetSpot, targetMs);
-                        return (
-                          <tr key={l.id} className="border-b border-border/60">
-                            <td className="py-2 pr-3 font-sans">
-                              <span className={l.side === "buy" ? "text-info" : "text-danger-fg"}>{l.side === "buy" ? "B" : "S"}</span>{" "}
-                              {l.type === "FUT" ? "Future" : `${l.strike} ${l.type}`} · {l.lots}L
-                            </td>
-                            <td className="px-3 py-2 text-right">{g.delta.toFixed(1)}</td>
-                            <td className="px-3 py-2 text-right">{g.gamma.toFixed(3)}</td>
-                            <td className="px-3 py-2 text-right">{whole(g.theta)}</td>
-                            <td className="px-3 py-2 text-right">{whole(g.vega)}</td>
-                            <td className="py-2 pl-3 text-right">{l.type === "FUT" ? "—" : `${(l.sigma * 100).toFixed(1)}%`}</td>
+                {tab === "greeks" && (
+                  <div className="mt-4">
+                    <p className="mb-3 text-xs text-muted-foreground">
+                      At {targetSpot.toFixed(1)} on {dateLabel(targetMs)} — move the target on the chart tab to see how they shift.
+                    </p>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[520px] text-sm">
+                        <thead>
+                          <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                            <th className="py-2 pr-3 font-medium">Leg</th>
+                            <th className="px-3 py-2 text-right font-medium">Delta</th>
+                            <th className="px-3 py-2 text-right font-medium">Gamma</th>
+                            <th className="px-3 py-2 text-right font-medium">Theta (₹/day)</th>
+                            <th className="px-3 py-2 text-right font-medium">Vega (₹/1% IV)</th>
+                            <th className="py-2 pl-3 text-right font-medium">IV</th>
                           </tr>
-                        );
-                      })}
-                      <tr className="font-semibold">
-                        <td className="py-2 pr-3 font-sans">Net</td>
-                        <td className="px-3 py-2 text-right">{greeks.delta.toFixed(1)}</td>
-                        <td className="px-3 py-2 text-right">{greeks.gamma.toFixed(3)}</td>
-                        <td className={`px-3 py-2 text-right ${pnlTone(greeks.theta)}`}>{whole(greeks.theta)}</td>
-                        <td className="px-3 py-2 text-right">{whole(greeks.vega)}</td>
-                        <td />
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  Delta is in underlying units (₹ gained per 1-point move). Theta is time decay per calendar day — positive
-                  means you earn it. Vega is the P&amp;L for a 1-point rise in implied volatility. Each leg&apos;s IV is
-                  solved from the price you entered.
-                </p>
-              </div>
-            )}
+                        </thead>
+                        <tbody className="font-mono tabular-nums">
+                          {priced.map((l) => {
+                            const g = legGreeks(l, targetSpot, targetMs);
+                            return (
+                              <tr key={l.id} className="border-b border-border/60">
+                                <td className="py-2 pr-3 font-sans">
+                                  <span className={l.side === "buy" ? "text-info" : "text-danger-fg"}>{l.side === "buy" ? "B" : "S"}</span>{" "}
+                                  {l.type === "FUT" ? "Future" : `${l.strike} ${l.type}`} · {l.lots}L
+                                </td>
+                                <td className="px-3 py-2 text-right">{g.delta.toFixed(1)}</td>
+                                <td className="px-3 py-2 text-right">{g.gamma.toFixed(3)}</td>
+                                <td className="px-3 py-2 text-right">{whole(g.theta)}</td>
+                                <td className="px-3 py-2 text-right">{whole(g.vega)}</td>
+                                <td className="py-2 pl-3 text-right">{l.type === "FUT" ? "—" : `${(l.sigma * 100).toFixed(1)}%`}</td>
+                              </tr>
+                            );
+                          })}
+                          <tr className="font-semibold">
+                            <td className="py-2 pr-3 font-sans">Net</td>
+                            <td className="px-3 py-2 text-right">{greeks.delta.toFixed(1)}</td>
+                            <td className="px-3 py-2 text-right">{greeks.gamma.toFixed(3)}</td>
+                            <td className={`px-3 py-2 text-right ${pnlTone(greeks.theta)}`}>{whole(greeks.theta)}</td>
+                            <td className="px-3 py-2 text-right">{whole(greeks.vega)}</td>
+                            <td />
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Delta is in underlying units (₹ gained per 1-point move). Theta is time decay per calendar day — positive
+                      means you earn it. Vega is the P&amp;L for a 1-point rise in implied volatility. Each leg&apos;s IV is
+                      solved from the price you entered.
+                    </p>
+                  </div>
+                )}
 
-            {/* Kept mounted once opened (hidden, not removed), so the lots and price typed there survive a look at another tab. */}
-            {(tab === "averaging" || averagingOpened) && (
-              <div hidden={tab !== "averaging"} className="mt-4">
-                <AveragingSimulator
-                  candidates={averagingCandidates}
-                  selectedId={simulatingId}
-                  onSelect={setSimulatingId}
-                  nowMs={nowMs}
-                  apply={averagingApply}
-                  emptyMessage="Nothing to simulate yet. Add a bought (B) call or put leg with a price and a live quote — sold legs, switched-off legs and expired contracts are skipped. A future is simulated on Live Portfolio's Simulate tab."
-                  note="Simulation only — nothing is placed; the button just adds a leg to this strategy. Treats this as a naked long leg; your other legs are ignored."
-                />
+                {/* Kept mounted once opened (hidden, not removed), so the lots and price typed there survive a look at another tab. */}
+                {(tab === "averaging" || averagingOpened) && (
+                  <div hidden={tab !== "averaging"} className="mt-4">
+                    <AveragingSimulator
+                      candidates={averagingCandidates}
+                      selectedId={simulatingId}
+                      onSelect={setSimulatingId}
+                      nowMs={nowMs}
+                      apply={averagingApply}
+                      emptyMessage="Nothing to simulate yet. Add a bought (B) call or put leg with a price and a live quote — sold legs, switched-off legs and expired contracts are skipped. A future is simulated on Live Portfolio's Simulate tab."
+                      note="Simulation only — nothing is placed; the button just adds a leg to this strategy. Treats this as a naked long leg; your other legs are ignored."
+                    />
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </>
         )}
       </section>

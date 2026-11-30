@@ -4,6 +4,7 @@ import { ChevronDownIcon, TrendingDownIcon, TrendingUpIcon } from "@/components/
 import {
   EXPECTED_OPEN_LABELS,
   isExpectedOpenItem,
+  MAX_NYMEX_CLOSE_REFERENCE_AGE_MS,
   type ExpectedOpenItem,
   type ExpectedOpenMarket,
   type ExpectedOpenUnavailable,
@@ -15,7 +16,8 @@ import { formatMovePct, moveDirection } from "@/lib/watchlist";
 export const UNAVAILABLE_TEXT: Record<ExpectedOpenUnavailable["reason"], string> = {
   no_contract: "MCX lists no contract for it right now.",
   no_mcx_price: "No MCX price yet.",
-  waiting_for_close_price: "Waiting for NYMEX's price at MCX's close (its feed runs ~10 min behind).",
+  waiting_for_close_price: "Waiting for NYMEX's last available candle at or before MCX's close.",
+  stale_close_price: "No estimate: NYMEX's last price near MCX's close is too old to trust.",
   no_global_price: "No NYMEX price right now.",
 };
 
@@ -103,6 +105,9 @@ export function ExpectedOpenPanel({ state, only, bare = false, className = "" }:
   const ready = shown.items.filter(isExpectedOpenItem);
   const missing = shown.items.filter((item): item is ExpectedOpenUnavailable => !isExpectedOpenItem(item));
   const nymexShut = ready.filter((item) => item.nymex.stale);
+  const oldCloseReferences = ready.filter(
+    (item) => item.mcxClosedAt !== null && item.mcxClosedAt - item.nymex.atCloseAsOf > MAX_NYMEX_CLOSE_REFERENCE_AGE_MS,
+  );
 
   return (
     <section aria-label="Expected MCX open" className={`${bare ? "" : "rounded-2xl border border-border bg-card p-4 sm:p-5"} ${className}`}>
@@ -129,6 +134,11 @@ export function ExpectedOpenPanel({ state, only, bare = false, className = "" }:
           NYMEX is shut too, so this uses its last price (as of {formatAsOf(nymexShut[0].nymex.asOf)}). It updates when NYMEX reopens.
         </p>
       )}
+      {oldCloseReferences.length > 0 && (
+        <p className="mt-3 text-xs text-warning-strong">
+          NYMEX had no recent price at MCX&apos;s close; this estimate uses its last available price as of {formatAsOf(oldCloseReferences[0].nymex.atCloseAsOf)}.
+        </p>
+      )}
 
       {ready.length > 0 && (
         <details className="group mt-3 text-xs text-muted-foreground">
@@ -143,7 +153,7 @@ export function ExpectedOpenPanel({ state, only, bare = false, className = "" }:
                 <li key={item.market}>
                   <span className="font-medium text-foreground">{EXPECTED_OPEN_LABELS[item.market]}:</span> NYMEX {item.nymex.label}{" "}
                   {item.nymex.atClose.toLocaleString("en-US", { maximumFractionDigits: 3 })} → {item.nymex.now.toLocaleString("en-US", { maximumFractionDigits: 3 })}
-                  {item.mcxClosedAt !== null && `, since MCX last traded (${formatAsOf(item.mcxClosedAt)})`}. Price as of {formatAsOf(item.nymex.asOf)}.
+                  {item.mcxClosedAt !== null && `, MCX last traded ${formatAsOf(item.mcxClosedAt)}`}; close reference as of {formatAsOf(item.nymex.atCloseAsOf)}. Current price as of {formatAsOf(item.nymex.asOf)}.
                 </li>
               ))}
             </ul>

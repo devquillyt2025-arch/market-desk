@@ -4,18 +4,19 @@
  *   1. a strategy file written by this tab's own Export, and
  *   2. a plain array of trade entries — exactly what Live Portfolio, Paper
  *      Trade and Trade Entries export — so any of those files can be dropped
- *      straight in. Only open (hold) option and index-future positions become legs.
+ *      straight in. Only open (hold) option and future positions become legs.
  */
 
 import type { LegSide, LegType, StrategyLegType } from "@/lib/calculateStrategy";
+import { isFutureEntry } from "@/lib/calculatePortfolio";
 import type { AddTradeEntryInput } from "@/lib/tradeEntriesStore";
-import { INSTRUMENTS, isIndexInstrument, type Instrument, type TradeEntry } from "@/lib/types";
+import { INSTRUMENTS, type Instrument, type TradeEntry } from "@/lib/types";
 
 export type DraftLeg = {
   id: string;
   enabled: boolean;
   side: LegSide;
-  /** CE / PE, or FUT for an index future (which has no strike: `strike` is 0). */
+  /** CE / PE, or FUT for a future (which has no strike: `strike` is 0). */
   type: StrategyLegType;
   strike: number;
   /** ISO yyyy-mm-dd. */
@@ -38,16 +39,31 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isInstrument = (v: unknown): v is Instrument => (INSTRUMENTS as readonly unknown[]).includes(v);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-/** An open index future: no strike and no CE/PE, just the expiry of its contract month - how the journal and Live Portfolio's sync record one. */
+/**
+ * An open future of ANY underlying - an index or an MCX commodity: no strike and no CE/PE, just the expiry of its contract
+ * month, which is how the journal and Live Portfolio's sync record one. It is Live Portfolio's own test (isFutureEntry), not a
+ * copy of it: a second, narrower copy (index futures only) is what once left a natural gas future out of the import while
+ * Live Portfolio showed it. What Live Portfolio can track is what can be imported.
+ */
 export function isFutureRow(entry: TradeEntry): boolean {
-  return entry.strike_price == null && entry.option_type == null && entry.expiry_date != null && isIndexInstrument(entry.instrument);
+  return isFutureEntry(entry);
 }
 
-/** An open option position with everything a leg needs - or an open index future, which needs only its expiry. */
+/** An open option position with everything a leg needs - or an open future, which needs only its expiry. */
 export function isImportableEntry(entry: TradeEntry): boolean {
   if (entry.status !== "hold") return false;
   if (isFutureRow(entry)) return true;
   return entry.strike_price != null && entry.option_type != null && entry.expiry_date != null;
+}
+
+/**
+ * Why an OPEN position can't be brought into Analysis, or null when it can (or it is not open, so there is nothing to bring).
+ * The import dialog lists these instead of leaving them out, so a position never just goes missing.
+ */
+export function importProblem(entry: TradeEntry): string | null {
+  if (entry.status !== "hold" || isImportableEntry(entry)) return null;
+  if (entry.expiry_date == null) return "no expiry date recorded - set it in Live Portfolio";
+  return "it has a strike or a CE/PE but not both";
 }
 
 export function tradeEntryToLeg(entry: TradeEntry, priceMode: PriceMode): DraftLegInput | null {

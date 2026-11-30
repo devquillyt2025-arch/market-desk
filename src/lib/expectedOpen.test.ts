@@ -16,12 +16,13 @@ import {
   lastScheduledCloseMs,
   mcxState,
   nextMcxOpenMs,
+  nextNymexContract,
   nymexContractFor,
   parseMcxQuote,
   type ExpectedOpenItem,
   type MarketInput,
 } from "@/lib/expectedOpen";
-import { parseYahooCandles, parseYahooMeta, priceBefore } from "@/lib/globalMarkets";
+import { candleBefore, parseYahooCandles, parseYahooMeta, priceBefore } from "@/lib/globalMarkets";
 
 const at = (iso: string) => Date.parse(iso);
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} vs ${b}`);
@@ -50,6 +51,11 @@ describe("which NYMEX contract an MCX one follows", () => {
 
   it("rolls into the next year from December", () => {
     assert.deepEqual(nymexContractFor("NATURALGAS", "2026-12-24"), { symbol: "NGF27.NYM", label: "Jan 27" });
+    assert.deepEqual(nextNymexContract({ symbol: "CLZ26.NYM" }), { symbol: "CLF27.NYM", label: "Jan 27" });
+  });
+
+  it("does not roll an unrecognised NYMEX symbol", () => {
+    assert.equal(nextNymexContract({ symbol: "CL=F" }), null);
   });
 
   it("uses the exchange's month letters", () => {
@@ -134,6 +140,11 @@ describe("reading Upstox's quote and Yahoo's candles", () => {
     // MCX last traded at 23:54:59: the 23:54 candle ends at 23:55, after it, so the 23:53 one (ending 23:54) is the last finished.
     assert.equal(priceBefore(parsed, FRI_CLOSE), 3.26);
     assert.equal(priceBefore(parsed, at("2026-11-13T23:55:00+05:30")), 3.27);
+  });
+
+  it("returns the time as well as the price for a completed candle", () => {
+    const parsed = parseYahooCandles(candles([["2026-11-13T23:53:00+05:30", 3.26]]));
+    assert.deepEqual(candleBefore(parsed, FRI_CLOSE), { startMs: at("2026-11-13T23:53:00+05:30"), close: 3.26 });
   });
 
   it("has no price when the candles stop well before that moment - the feed hasn't caught up", () => {
@@ -249,6 +260,13 @@ describe("putting it together", () => {
     assert.equal(reason({ ...NATGAS, contract: null, nymex: null }), "no_contract");
     assert.equal(reason({ ...NATGAS, mcx: null }), "no_mcx_price");
     assert.equal(reason({ ...NATGAS, nymex: { ...NATGAS.nymex!, atClose: null } }), "waiting_for_close_price");
+    assert.equal(
+      reason({
+        ...NATGAS,
+        nymex: { ...NATGAS.nymex!, atCloseAsOf: FRI_CLOSE - 16 * 60_000 },
+      }),
+      "stale_close_price",
+    );
     assert.equal(reason({ ...NATGAS, nymex: { ...NATGAS.nymex!, now: null } }), "no_global_price");
     assert.equal(reason({ ...NATGAS, nymex: { ...NATGAS.nymex!, atClose: -1 } }), "no_global_price");
   });

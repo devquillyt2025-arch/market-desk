@@ -14,6 +14,7 @@ import {
   isUpstoxOptionChainError,
   isUpstoxVolatilityError,
   type InstrumentSearchResult,
+  type UpstoxDayTraceResult,
   type UpstoxFutureQuoteResult,
   type UpstoxHeatmapResult,
   type UpstoxWatchlistResult,
@@ -97,6 +98,24 @@ export async function fetchWatchlistQuotes(items: Pick<WatchlistItem, "itemKey" 
     const body = await res.json();
     if (!res.ok || typeof body?.error === "string") return { error: body?.error ?? `Request failed with status ${res.status}` };
     if (!body?.quotes || typeof body.quotes !== "object") return { error: "Watchlist response was missing the expected data." };
+    return body;
+  } catch {
+    return { error: "network_error" };
+  }
+}
+
+/** Each instrument's price from today's open to now - the small trace on the Commodities cards and the Watchlist rows, so a refreshed page draws the whole day. One call, whatever the number of instruments. */
+export async function fetchDayTraces(items: readonly Pick<WatchlistItem, "itemKey" | "kind" | "symbol">[]): Promise<UpstoxDayTraceResult> {
+  try {
+    const res = await fetch("/api/upstox/day-trace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: items.map(({ itemKey, kind, symbol }) => ({ itemKey, kind, symbol })) }),
+      cache: "no-store",
+    });
+    const body = await res.json();
+    if (!res.ok || typeof body?.error === "string") return { error: body?.error ?? `Request failed with status ${res.status}` };
+    if (!body?.traces || typeof body.traces !== "object") return { error: "Trace response was missing the expected data." };
     return body;
   } catch {
     return { error: "network_error" };

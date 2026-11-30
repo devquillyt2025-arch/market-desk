@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The Trade plan tab: from live MCX natural gas futures data, what each timeframe's Heikin Ashi bars say - the signal when the latest
- * bar has just flipped.
+ * The Trade plan tab: from live MCX natural gas futures data, which side the nine timeframes lean to, then what each timeframe's Heikin Ashi
+ * bars and plain candles say - the signal when the latest bar has just flipped.
  *
  * The contract can be chosen (any future still listed, or the one with the most business); left alone it is the nearest that isn't
  * about to expire. It states a signal and levels, never an instruction, and has no way to place an order. No timeframe or ratio has shown
@@ -18,6 +18,7 @@ import { THIN_TRADING_PCT, type Timeframe } from "@/lib/natgasPlanner/config";
 
 import ContractSelect from "./ContractSelect";
 import NatgasSkeleton from "./NatgasSkeleton";
+import PlannerBias from "./PlannerBias";
 import { TimeframeStrip } from "./PlannerOverview";
 import SupportResistance from "./SupportResistance";
 import { istClock, istStampLong, pct, price } from "./plannerFormat";
@@ -123,6 +124,9 @@ export default function PlannerDesk({ nowMs, slot }: { nowMs: number; slot: HTML
       {slot && createPortal(header, slot)}
 
       <div className={`space-y-3 transition-opacity ${contractPending ? "pointer-events-none opacity-50" : ""}`} aria-busy={contractPending}>
+        {/* The answer first: which side the cards below lean to. It needs both readings, so it waits for an answer that has them. */}
+        {data.candleTimeframes && <PlannerBias heikinAshi={data.timeframes} candles={data.candleTimeframes} marketOpen={data.market.open} />}
+
         <section aria-label="Timeframes" className="rounded-2xl border border-border bg-card p-3.5 sm:p-4">
           <TimeframeStrip title="Heikin Ashi" legend="Latest completed bar: its colour, bars since it last flipped, and ATR" timeframes={data.timeframes} selected={prefs.tf} onSelect={(tf) => update({ tf })} entry={refPrice} updatedAt={data.asOf} />
           {/* The same timeframes read from plain candles. (Absent from an older server's answer, so the strip waits for it.) */}

@@ -145,12 +145,17 @@ export function parseYahooCandles(body: unknown): YahooCandle[] {
  * none, or when it ended more than `maxGapMs` before `ms` (the market was shut, or the feed hasn't caught up).
  */
 export function priceBefore(candles: readonly YahooCandle[], ms: number, candleMs = 60_000, maxGapMs = 5 * 60_000): number | null {
+  return candleBefore(candles, ms, candleMs, maxGapMs)?.close ?? null;
+}
+
+/** The last completed candle at or before `ms`, or null when it is too far back. */
+export function candleBefore(candles: readonly YahooCandle[], ms: number, candleMs = 60_000, maxGapMs = 5 * 60_000): YahooCandle | null {
   let best: YahooCandle | null = null;
   for (const candle of candles) {
     if (candle.startMs + candleMs <= ms) best = candle;
     else break;
   }
-  return best && ms - (best.startMs + candleMs) <= maxGapMs ? best.close : null;
+  return best && ms - (best.startMs + candleMs) <= maxGapMs ? best : null;
 }
 
 /** How far a price has moved since the previous close, or null without one. */

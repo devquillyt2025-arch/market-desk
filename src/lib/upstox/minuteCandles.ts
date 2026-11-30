@@ -22,6 +22,8 @@ export type CandleDeps = {
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** The shortest gap between two requests, where the caller needs more than the planner's gentle pace (the Commodities traces read one short day per contract). */
+  spacingMs?: number;
 };
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -29,7 +31,7 @@ let lastRequestAt = 0;
 
 async function pace(deps: CandleDeps) {
   const now = deps.now ?? Date.now;
-  const wait = SPACING_MS - (now() - lastRequestAt);
+  const wait = (deps.spacingMs ?? SPACING_MS) - (now() - lastRequestAt);
   if (wait > 0) await (deps.sleep ?? realSleep)(wait);
   lastRequestAt = now();
 }

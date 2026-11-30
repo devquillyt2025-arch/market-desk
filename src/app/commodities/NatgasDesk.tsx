@@ -18,7 +18,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import AnimatedNumber from "@/components/averaging/AnimatedNumber";
 import { ACCURACY, UNAVAILABLE_TEXT } from "@/components/ExpectedOpenPanel";
 import { ChevronDownIcon } from "@/components/icons";
-import { isExpectedOpenItem } from "@/lib/expectedOpen";
+import { isExpectedOpenItem, MAX_NYMEX_CLOSE_REFERENCE_AGE_MS } from "@/lib/expectedOpen";
 import { formatAsOf } from "@/lib/format";
 import { contractMonthLabel } from "@/lib/mcxCommodities";
 import { shownContract, type ContractPref } from "@/lib/natgasContract";
@@ -180,6 +180,10 @@ export default function NatgasDesk({ state, nowMs, liveQuote, contract, onContra
   /** Which future the answer is for, and the futures to pick from (absent while there is no answer, or none is listed). */
   const choice = result?.natgas ?? null;
   const ready = natgas && isExpectedOpenItem(natgas) ? natgas : null;
+  const oldCloseReference =
+    ready !== null &&
+    ready.mcxClosedAt !== null &&
+    ready.mcxClosedAt - ready.nymex.atCloseAsOf > MAX_NYMEX_CLOSE_REFERENCE_AGE_MS;
   /** MCX is shut but the estimate can't be made yet (no price, no contract): the reason is shown instead. */
   const unavailable = natgas && !isExpectedOpenItem(natgas) ? natgas : null;
   const mcxShut = Boolean(result && !result.open && natgas);
@@ -343,6 +347,11 @@ export default function NatgasDesk({ state, nowMs, liveQuote, contract, onContra
           <div className="-mx-1.5 sm:-mx-3">
             <MarketTable figures={figures} nymexState={outlook.state} nowMs={nowMs} mcxMonth={contractMonthShort(ready.contract.expiry)} />
           </div>
+          {oldCloseReference && (
+            <p className="mt-3 text-xs text-warning-strong">
+              NYMEX had no recent price at MCX&apos;s close; this estimate uses its last available candle as of {istStamp(ready.nymex.atCloseAsOf, nowMs)}.
+            </p>
+          )}
           {oldPrice && <p className="mt-3 text-xs text-warning-strong">{oldPrice}</p>}
           {figures.nymexShut && (
             <p className="mt-3 text-xs text-warning-strong">
