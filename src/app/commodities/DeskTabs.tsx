@@ -32,8 +32,8 @@ function Preview({ preview }: { preview: TabPreview }) {
     );
   }
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ring-1 ring-inset ${DIRECTION[preview.direction].pill}`}>
-      <span className="sr-only">{DIRECTION[preview.direction].label} </span>
+    <span title="Expected opening move from the feed" className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ring-1 ring-inset ${DIRECTION[preview.direction].pill}`}>
+      <span className="sr-only">Expected opening move {DIRECTION[preview.direction].label} </span>
       <MoveArrow direction={preview.direction} className="size-2" />
       {formatMovePct(preview.movePct)}
     </span>
@@ -79,7 +79,7 @@ export default function DeskTabs({
       <>
         <FlameIcon className="size-3.5" />
         <span>Natural gas</span>
-        {preview && <Preview preview={preview} />}
+        {preview && <span className="hidden min-[375px]:inline-flex"><Preview preview={preview} /></span>}
       </>
     ),
     planner: (
@@ -109,7 +109,7 @@ export default function DeskTabs({
             aria-controls={panelId(key)}
             tabIndex={active ? 0 : -1}
             onClick={() => onTab(key)}
-            className={`relative isolate flex min-h-9 min-w-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors pointer-coarse:min-h-11 ${
+            className={`relative isolate flex min-h-11 min-w-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors motion-reduce:transition-none ${
               active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             }`}
           >

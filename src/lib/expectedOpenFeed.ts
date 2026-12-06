@@ -6,9 +6,8 @@
  * Only MCX's *front-month future* is asked of Upstox - one quote call for both - and when every market is trading, that
  * is all that happens: Yahoo is not touched while MCX is open.
  *
- * The NYMEX price at the moment MCX last traded can never change once it is known, so it is kept for good (a few numbers
- * a day) and fetched once, as a small window of 1-minute candles around that moment. The current NYMEX price is what
- * moves, and the whole result is shared for a few seconds between tabs so the polls don't each cost a round of requests.
+ * The NYMEX reference comes from a small window of 1-minute candles around MCX's last trade. Once the closest eligible
+ * minute is available, its close is kept. The whole result is shared for a few seconds between tabs.
  *
  * The Natural gas tab can ask about a natural gas future of its own choosing (see natgasContract.ts) instead of the front month: then
  * that contract's last price and the NYMEX month it follows are used, the list of futures comes back too, and whether MCX is trading
@@ -19,6 +18,7 @@ import {
   assembleExpectedOpen,
   EXPECTED_OPEN_MARKETS,
   lastScheduledCloseMs,
+  MAX_NYMEX_CLOSE_REFERENCE_AGE_MS,
   nextNymexContract,
   nymexContractFor,
   parseMcxQuote,
@@ -41,11 +41,14 @@ import { getMcxContracts, isMcxError, type McxFuture } from "@/lib/upstox/mcx";
 
 /** How long a whole result is reused. */
 export const EXPECTED_OPEN_TTL_MS = 10_000;
+const MINUTE_MS = 60_000;
 /** Yahoo keeps 1-minute candles for about a month; asking further back than this would only fail. */
 const MAX_REFERENCE_AGE_MS = 25 * 86_400_000;
 const MAX_REFERENCES = 60;
 /** A holiday or early NYMEX close can leave no candle at MCX's close; use its last candle from the prior session at most. */
 const MAX_CLOSE_FALLBACK_GAP_MS = 24 * 60 * 60_000;
+/** Retry a prior-session lookup occasionally once the normal quote delay has passed. */
+const CLOSE_FALLBACK_RETRY_MS = 5 * MINUTE_MS;
 /** The rupee barely moves in a minute, so one answer serves every poll for that long. */
 const USD_INR_TTL_MS = 60_000;
 
@@ -67,7 +70,8 @@ export type ExpectedOpenDeps = {
 /** How many choices are kept at once: the listed futures and "auto", with room to spare. */
 const MAX_CHOICES = 16;
 
-const references = new Map<string, { price: number; asOf: number }>();
+type CloseReference = { price: number; asOf: number };
+const references = new Map<string, { value: CloseReference | null; retryAt: number }>();
 let usdInrCache: { at: number; value: UsdInr } | null = null;
 /** The whole result, and the one being fetched, for each choice of natural gas contract ("" for none: the front month). */
 const cached = new Map<string, { at: number; result: ExpectedOpenResult }>();
@@ -123,27 +127,30 @@ async function nymexAtClose(
   closeMs: number,
   nowMs: number,
   fetchImpl: typeof fetch,
-): Promise<{ price: number; asOf: number } | null> {
+): Promise<CloseReference | null> {
   const key = `${symbol}@${closeMs}`;
   const known = references.get(key);
-  if (known !== undefined) return known;
+  if (known && nowMs < known.retryAt) return known.value;
   if (nowMs - closeMs > MAX_REFERENCE_AGE_MS) return null;
 
   const to = Math.floor(closeMs / 1000) + 600;
   const nearFrom = Math.floor(closeMs / 1000) - 1800;
   const nearBody = await fetchYahooChart(symbol, `?interval=1m&period1=${nearFrom}&period2=${to}`, fetchImpl);
   const nearCandles = parseYahooCandles(nearBody);
-  let candle = candleBefore(nearCandles, closeMs);
-  if (!candle && nearCandles.length === 0) {
+  let candle = candleBefore(nearCandles, closeMs, MINUTE_MS, MAX_NYMEX_CLOSE_REFERENCE_AGE_MS);
+  const needsFallback = !candle && nearCandles.length === 0;
+  if (needsFallback) {
     const wideFrom = Math.floor((closeMs - MAX_CLOSE_FALLBACK_GAP_MS) / 1000);
     const wideBody = await fetchYahooChart(symbol, `?interval=1m&period1=${wideFrom}&period2=${to}`, fetchImpl);
-    candle = candleBefore(parseYahooCandles(wideBody), closeMs, 60_000, MAX_CLOSE_FALLBACK_GAP_MS);
+    candle = candleBefore(parseYahooCandles(wideBody), closeMs, MINUTE_MS, MAX_CLOSE_FALLBACK_GAP_MS);
   }
-  if (!candle) return null;
-
-  if (references.size >= MAX_REFERENCES) references.delete(references.keys().next().value as string);
-  const reference = { price: candle.close, asOf: candle.startMs + 60_000 };
-  references.set(key, reference);
+  const reference = candle ? { price: candle.close, asOf: candle.startMs + MINUTE_MS } : null;
+  // Earlier candles can fill in while Yahoo catches up. Keep polling until the closest minute is available.
+  const exact = reference?.asOf === Math.floor(closeMs / MINUTE_MS) * MINUTE_MS;
+  if (exact || (needsFallback && nowMs - closeMs > NYMEX_STALE_MS && (!reference || closeMs - reference.asOf > MAX_NYMEX_CLOSE_REFERENCE_AGE_MS))) {
+    if (references.size >= MAX_REFERENCES) references.delete(references.keys().next().value as string);
+    references.set(key, { value: reference, retryAt: exact ? Infinity : nowMs + CLOSE_FALLBACK_RETRY_MS });
+  }
   return reference;
 }
 
@@ -205,7 +212,8 @@ async function build(token: string, deps: Resolved, choice: string | null): Prom
         nymexAtClose(contract.symbol, closeMs, nowMs, deps.fetchImpl),
         fetchYahooChart(contract.symbol, "?interval=1d&range=1d", deps.fetchImpl).then(parseYahooMeta),
       ]);
-      if (!current || nowMs - current.asOf > NYMEX_STALE_MS) {
+      // Crude can outlast its paired NYMEX contract. Natural gas stays on its paired delivery month.
+      if (input.market === "CRUDEOIL" && (!current || nowMs - current.asOf > NYMEX_STALE_MS)) {
         const next = nextNymexContract(contract);
         if (next) {
           const nextCurrent = parseYahooMeta(await fetchYahooChart(next.symbol, "?interval=1d&range=1d", deps.fetchImpl));

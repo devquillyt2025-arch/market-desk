@@ -20,7 +20,7 @@ import { summarizeEntries } from "@/lib/calculateReports";
 import { formatINR, pnlColorClass } from "@/lib/format";
 import { PAGE_HEIGHT_LOCK_CLASS } from "@/lib/layout";
 import { showToast } from "@/lib/toast";
-import { INSTRUMENT_LABELS, INSTRUMENTS, type Instrument } from "@/lib/types";
+import { INSTRUMENT_LABELS, INSTRUMENTS, isCommodityInstrument, type Instrument } from "@/lib/types";
 import {
   addTradeEntry,
   calculateEntryPnl,
@@ -99,8 +99,11 @@ const SIDE_FILTER_OPTIONS: { value: TradeEntrySide | "all"; label: string }[] = 
   { value: "sell", label: "Sell" },
 ];
 
-const INSTRUMENT_FILTER_OPTIONS: { value: Instrument | "all"; label: string }[] = [
+type InstrumentFilter = Instrument | "all" | "mcx";
+
+const INSTRUMENT_FILTER_OPTIONS: { value: InstrumentFilter; label: string }[] = [
   { value: "all", label: "All Instruments" },
+  { value: "mcx", label: "MCX Commodities" },
   ...INSTRUMENTS.map((i) => ({ value: i, label: INSTRUMENT_LABELS[i] })),
 ];
 
@@ -173,7 +176,7 @@ export default function TradeEntriesView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<TradeEntryStatus | "all">("all");
   const [sideFilter, setSideFilter] = useState<TradeEntrySide | "all">("all");
-  const [instrumentFilter, setInstrumentFilter] = useState<Instrument | "all">("all");
+  const [instrumentFilter, setInstrumentFilter] = useState<InstrumentFilter>("all");
   const [sortField, setSortField] = useState<SortField>("date");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [sortHydrated, setSortHydrated] = useState(false);
@@ -251,7 +254,8 @@ export default function TradeEntriesView() {
 
     if (statusFilter !== "all") result = result.filter((r) => r.status === statusFilter);
     if (sideFilter !== "all") result = result.filter((r) => r.side === sideFilter);
-    if (instrumentFilter !== "all") result = result.filter((r) => r.instrument === instrumentFilter);
+    if (instrumentFilter === "mcx") result = result.filter((r) => isCommodityInstrument(r.instrument));
+    else if (instrumentFilter !== "all") result = result.filter((r) => r.instrument === instrumentFilter);
 
     const q = searchQuery.trim().toLowerCase();
     if (q) {

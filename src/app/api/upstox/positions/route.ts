@@ -16,12 +16,10 @@
 import { NextResponse } from "next/server";
 
 import { addDays, istDateString } from "@/lib/calculateStrategy";
-import { round2 } from "@/lib/calculateTrade";
 import {
   compareTradeIds,
   getHistoricalFills,
   isUpstoxGetError,
-  num,
   upstoxData,
   upstoxErrorResponse,
   upstoxGet,
@@ -32,38 +30,13 @@ import { getOptionContracts, type PositionContract } from "@/lib/upstox/contract
 import { futuresExchangeOfKey, getIndexFutures, type FuturesExchange } from "@/lib/upstox/futures";
 import { getMcxContracts, isMcxError, MCX_KEY_PREFIX } from "@/lib/upstox/mcx";
 import { getUpstoxAccessToken } from "@/lib/upstox/token";
-import type { UpstoxPosition } from "@/lib/upstox/types";
+import { normalizeUpstoxPositions } from "@/lib/upstox/positions";
 
 /** How far back to look for when a carried position was opened — past the longest-dated monthly most people hold. */
 const OPENED_ON_LOOKBACK_DAYS = 120;
 
 /** Fills only change once a day (Upstox adds each day's the next morning), so they're fetched at most once per IST day - per segment. */
 const fillsCache: Partial<Record<FillsSegment, { day: string; fills: HistoricalFill[] }>> = {};
-
-type Totals = {
-  overnightBuyQty: number;
-  overnightSellQty: number;
-  overnightBuyAmount: number;
-  overnightSellAmount: number;
-  dayBuyQty: number;
-  daySellQty: number;
-  dayBuyValue: number;
-  daySellValue: number;
-  lastPrice: number | null;
-  closePrice: number | null;
-  /**
-   * Units one reported quantity stands for: 1 on NSE / BSE, where Upstox counts units. MCX positions are
-   * counted in lots, and their values carry the contract multiplier (2 lots of crude bought at 365.45 are
-   * `quantity: 2`, `multiplier: 100`, value 73,090) - so scaling the quantities by it puts an MCX position
-   * on the same footing as an index one: quantity in units, value = price x quantity.
-   */
-  unitsPerQuantity: number;
-};
-
-function positivePrice(value: unknown): number | null {
-  const n = num(value);
-  return n > 0 ? n : null;
-}
 
 /**
  * The date the oldest still-open lot was traded, walking back through this
@@ -155,79 +128,7 @@ export async function GET() {
   const contractFor = (key: string): PositionContract | undefined =>
     contracts.get(key) ?? mcxContracts?.get(key) ?? futureContracts?.get(key);
 
-  // NRML and intraday rows of the same contract are one position as far as
-  // this app is concerned — summed here, by instrument token.
-  const totalsByKey = new Map<string, Totals>();
-  let otherCount = 0;
-  for (const row of rows as Record<string, unknown>[]) {
-    const key = row.instrument_token;
-    if (typeof key !== "string" || !contractFor(key)) {
-      otherCount++;
-      continue;
-    }
-    const t = totalsByKey.get(key) ?? {
-      overnightBuyQty: 0,
-      overnightSellQty: 0,
-      overnightBuyAmount: 0,
-      overnightSellAmount: 0,
-      dayBuyQty: 0,
-      daySellQty: 0,
-      dayBuyValue: 0,
-      daySellValue: 0,
-      lastPrice: null,
-      closePrice: null,
-      unitsPerQuantity: 1,
-    };
-    if (key.startsWith(MCX_KEY_PREFIX)) {
-      t.unitsPerQuantity = positivePrice(row.multiplier) ?? (contractFor(key) as PositionContract).lotSize;
-    }
-    const unit = t.unitsPerQuantity;
-    t.overnightBuyQty += num(row.overnight_buy_quantity) * unit;
-    t.overnightSellQty += num(row.overnight_sell_quantity) * unit;
-    t.overnightBuyAmount += num(row.overnight_buy_amount);
-    t.overnightSellAmount += num(row.overnight_sell_amount);
-    t.dayBuyQty += num(row.day_buy_quantity) * unit;
-    t.daySellQty += num(row.day_sell_quantity) * unit;
-    t.dayBuyValue += num(row.day_buy_value);
-    t.daySellValue += num(row.day_sell_value);
-    t.lastPrice = positivePrice(row.last_price) ?? t.lastPrice;
-    t.closePrice = positivePrice(row.close_price) ?? t.closePrice;
-    totalsByKey.set(key, t);
-  }
-
-  // Net quantities come from the unsigned buy/sell counts rather than
-  // Upstox's own `quantity`, so a short's sign never depends on how Upstox
-  // chooses to report one.
-  const positions: UpstoxPosition[] = [...totalsByKey].map(([instrumentKey, t]) => {
-    const contract = contractFor(instrumentKey) as PositionContract;
-    const quantity = t.overnightBuyQty + t.dayBuyQty - t.overnightSellQty - t.daySellQty;
-    const averagePrice =
-      quantity > 0
-        ? round2((t.overnightBuyAmount + t.dayBuyValue) / (t.overnightBuyQty + t.dayBuyQty))
-        : quantity < 0
-          ? round2((t.overnightSellAmount + t.daySellValue) / (t.overnightSellQty + t.daySellQty))
-          : null;
-    return {
-      instrumentKey,
-      ...contract,
-      // On MCX a lot is the multiplier's worth of units, whatever the instrument list says it is.
-      lotSize: t.unitsPerQuantity > 1 ? t.unitsPerQuantity : contract.lotSize,
-      quantity,
-      overnightQuantity: t.overnightBuyQty - t.overnightSellQty,
-      averagePrice,
-      buyQuantity: t.overnightBuyQty + t.dayBuyQty,
-      buyValue: round2(t.overnightBuyAmount + t.dayBuyValue),
-      sellQuantity: t.overnightSellQty + t.daySellQty,
-      sellValue: round2(t.overnightSellAmount + t.daySellValue),
-      dayBuyQuantity: t.dayBuyQty,
-      dayBuyValue: round2(t.dayBuyValue),
-      daySellQuantity: t.daySellQty,
-      daySellValue: round2(t.daySellValue),
-      lastPrice: t.lastPrice,
-      closePrice: t.closePrice,
-      openedOn: null,
-    };
-  });
+  const { positions, otherCount } = normalizeUpstoxPositions(rows, contractFor);
 
   // A position carried in from an earlier session started on some earlier
   // day the positions endpoint doesn't say — the trade history does. Best

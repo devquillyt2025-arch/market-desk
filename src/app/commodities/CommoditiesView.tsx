@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 
@@ -24,7 +24,7 @@ import {
 import { BOARD_ITEMS, BOARD_STORAGE_KEY } from "@/lib/commodityBoardItems";
 import { withLivePrice } from "@/lib/dayTrace";
 import { isExpectedOpenItem } from "@/lib/expectedOpen";
-import { tabPreview } from "@/lib/natgasDesk";
+import { openingGapOnGrid, tabPreview } from "@/lib/natgasDesk";
 import type { CommodityInstrument } from "@/lib/types";
 import { useExpectedOpen } from "@/lib/useExpectedOpen";
 import { useWatchlistQuotes, WATCHLIST_POLL_MS } from "@/lib/useWatchlistQuotes";
@@ -48,7 +48,7 @@ import { usePlannerPrefs } from "./usePlannerPrefs";
 /** The natural gas desk is only needed once its tab is open, so its code is fetched then - the board loads without it. */
 const NatgasDesk = dynamic(() => import("./NatgasDesk"), { loading: () => <NatgasSkeleton /> });
 /** The long/short planner likewise. */
-const PlannerDesk = dynamic(() => import("./PlannerDesk"), { loading: () => <NatgasSkeleton /> });
+const PlannerDesk = dynamic(() => import("./PlannerDesk"), { loading: () => <NatgasSkeleton label="Loading trade plan" /> });
 
 const NO_TRACE: readonly number[] = [];
 
@@ -93,11 +93,10 @@ export default function CommoditiesView() {
   const [view, changeView] = useBoardView();
   const clock = useMcxClock();
   const [tab, setTab] = useDeskTab();
+  const reduceMotion = useReducedMotion();
   const dayTraces = useDayTraces(BOARD_ITEMS, tab === "contracts");
-  /** Where the Trade plan tab draws its contract, status and price: beside the tabs, in the toolbar (set only while that tab is open). */
-  const [plannerSlot, setPlannerSlot] = useState<HTMLElement | null>(null);
   // The natural gas contract is the one chosen on the Natural gas and Trade plan tabs (one saved choice, so a pick on either shows on both).
-  const [plannerPrefs, updatePrefs] = usePlannerPrefs();
+  const [plannerPrefs, updatePlannerPrefs] = usePlannerPrefs();
   // Polled here, not in the desk, so the tab can preview the gap (or "Live") before it is opened. Not until the page has hydrated (the
   // clock reads 0 till then), because the saved contract is only known from then - asking before would fetch the default for nothing.
   const expectedOpen = useExpectedOpen(clock !== 0, undefined, plannerPrefs.contract);
@@ -179,12 +178,13 @@ export default function CommoditiesView() {
   const filterShort = `${filter === "all" ? "All" : CATEGORY_LABELS[filter]} · ${shown.length}`;
 
   const natgasItem = expectedOpen.result?.items.find((item) => item.market === "NATURALGAS");
-  const preview = tabPreview(expectedOpen.result, natgasItem && isExpectedOpenItem(natgasItem) ? natgasItem.movePct : null);
+  const openingMove = natgasItem && isExpectedOpenItem(natgasItem) ? openingGapOnGrid(natgasItem.expectedOpen, natgasItem.mcxClose).movePct : null;
+  const preview = expectedOpen.pending ? null : tabPreview(expectedOpen.result, openingMove);
   /** MCX natural gas as the board has it - the desk shows it live while MCX trades. */
   const natgasQuote = board.find((e) => e.symbol === "NATURALGAS")?.quote;
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }} className="flex flex-col gap-6">
+    <motion.div initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }} className={"flex flex-col " + (tab === "natural-gas" ? "gap-3 sm:gap-4" : "gap-5 sm:gap-6")}>
       <LivePricingBanners tokenExpired={tokenExpired} offline={offline} lastPricesAt={lastPolledAt} />
 
       {loadError && !tokenExpired && !offline && (
@@ -198,7 +198,6 @@ export default function CommoditiesView() {
 
       <BoardToolbar
         leading={<DeskTabs tab={tab} onTab={setTab} summary={filterSummary} shortSummary={filterShort} preview={preview} />}
-        slot={tab === "planner" ? setPlannerSlot : undefined}
         controls={tab === "contracts"}
         filter={filter}
         onFilter={setFilter}
@@ -213,15 +212,21 @@ export default function CommoditiesView() {
         role="tabpanel"
         id={panelId(tab)}
         aria-labelledby={tabId(tab)}
-        initial={{ opacity: 0, y: 6 }}
+        initial={reduceMotion ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: "easeOut" }}
         className="flex flex-col gap-6"
       >
         {tab === "natural-gas" ? (
-          <NatgasDesk state={expectedOpen} nowMs={clock} liveQuote={natgasQuote} contract={plannerPrefs.contract} onContract={(contract) => updatePrefs({ contract })} />
+          <NatgasDesk
+            state={expectedOpen}
+            nowMs={clock}
+            liveQuote={natgasQuote}
+            contract={plannerPrefs.contract}
+            onContract={(contract) => updatePlannerPrefs({ contract })}
+          />
         ) : tab === "planner" ? (
-          <PlannerDesk nowMs={clock} slot={plannerSlot} />
+          <PlannerDesk nowMs={clock} />
         ) : (
           <>
             <BoardStatus feed={feed} closesAt={session?.closesAt ?? null} hasPrices={loaded} lastPolledAt={lastPolledAt} refreshing={manualRefreshing} onRefresh={() => void refresh()} />

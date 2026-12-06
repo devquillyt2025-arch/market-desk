@@ -8,7 +8,7 @@ import { formatAsOf } from "@/lib/format";
 /** A small rounded status with a dot - an exchange being open or closed, or the state of a price feed. Said in words as well as a dot: colour alone is not a state. */
 export function StatusPill({ dot, title, children }: { dot: string; title?: string; children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-border bg-background/60 px-3 py-1 text-sm" title={title}>
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 py-0.5 text-xs" title={title}>
       <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dot}`} />
       {children}
     </span>

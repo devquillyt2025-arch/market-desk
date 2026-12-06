@@ -23,6 +23,7 @@ describe("the phone's top bar and tab bar", () => {
     assert.equal(pageTitle("/"), "Brokerage");
     assert.equal(pageTitle("/settings"), SETTINGS_PAGE.label);
     assert.equal(pageTitle("/entries"), "Trade Entries");
+    assert.equal(pageTitle("/strategies"), "Selling Strategy");
     assert.equal(pageTitle("/nowhere"), "MarketDesk");
   });
 
@@ -39,9 +40,9 @@ describe("the phone's top bar and tab bar", () => {
     assert.ok(more.includes("/entries") && more.includes("/notes") && more.includes("/"));
   });
 
-  it("opens with the five tabs checked through the day, so they are the desktop's top bar", () => {
-    assert.equal(TOP_BAR_SLOTS, 5);
-    assert.deepEqual(NAV_PAGES.slice(0, TOP_BAR_SLOTS).map((p) => p.href), ["/dashboard", "/commodities", "/portfolio", "/watchlist", "/heatmap"]);
+  it("includes Strategies next to Commodities on the desktop's top bar", () => {
+    assert.equal(TOP_BAR_SLOTS, 6);
+    assert.deepEqual(NAV_PAGES.slice(0, TOP_BAR_SLOTS).map((p) => p.href), ["/dashboard", "/commodities", "/strategies", "/portfolio", "/watchlist", "/heatmap"]);
   });
 
   it("puts every page in one of the groups More sets out, and Settings with the tools", () => {

@@ -143,30 +143,44 @@ describe("deskFigures", () => {
     const f = deskFigures(ITEM, null);
     assert.equal(f.typed, false);
     assert.equal(f.nymexNow, 3.236);
-    assert.equal(f.nymexShut, true);
-    near(f.movePct, ITEM.movePct);
-    near(f.expectedOpen, ITEM.expectedOpen);
-    near(f.changeRupees, ITEM.expectedOpen - 307.9);
+    assert.equal(f.nymexSymbol, "NGZ26.NYM");
+    assert.equal(f.nymexAtCloseAsOf, at("2026-11-13T23:54:00+05:30"));
+    assert.equal(f.nymexStale, true);
+    near(f.nymexMovePct, ITEM.movePct);
+    assert.equal(f.expectedOpen, 306.1);
+    near(f.changeRupees, -1.8);
+    near(f.movePct, (f.changeRupees / 307.9) * 100);
     assert.ok(f.changeRupees < 0);
     assert.equal(f.signal.headline, "Clear gap down"); // -0.58%
   });
 
-  it("puts one typical miss either side of the expected open", () => {
+  it("rounds the indicative range outwards around the original estimate", () => {
     const f = deskFigures(ITEM, null);
-    near(f.missRupees, (f.expectedOpen * TYPICAL_MISS_PCT) / 100);
-    near(f.high - f.expectedOpen, f.missRupees);
-    near(f.expectedOpen - f.low, f.missRupees);
+    near(f.missRupees, (ITEM.expectedOpen * TYPICAL_MISS_PCT) / 100);
+    assert.deepEqual([f.low, f.high], [305.55, 306.7]);
   });
 
-  it("works from a typed NYMEX price, with that price's own time, and is never 'shut'", () => {
+  it("shows the reported ₹329.86 estimate on the five-paise grid", () => {
+    const mcxClose = 326.4;
+    const expectedOpen = 329.86;
+    const movePct = (expectedOpen / mcxClose - 1) * 100;
+    const nymex = { ...ITEM.nymex, now: ITEM.nymex.atClose * (expectedOpen / mcxClose) };
+    const f = deskFigures({ ...ITEM, mcxClose, expectedOpen, movePct, nymex }, null);
+    assert.deepEqual([f.expectedOpen, f.low, f.high], [329.85, 329.25, 330.5]);
+    near(f.changeRupees, 3.45);
+    near(f.movePct, (3.45 / 326.4) * 100);
+    near(f.nymexMovePct, movePct);
+  });
+
+  it("uses the typed NYMEX price and its timestamp", () => {
     const typedAt = at("2026-11-16T08:57:00+05:30");
     const f = deskFigures(ITEM, { price: 3.3, at: typedAt });
     assert.equal(f.typed, true);
     assert.equal(f.nymexNow, 3.3);
     assert.equal(f.nymexAsOf, typedAt);
-    assert.equal(f.nymexShut, false);
-    near(f.movePct, (3.3 / 3.255 - 1) * 100);
-    near(f.expectedOpen, 307.9 * (3.3 / 3.255));
+    assert.equal(f.nymexStale, false);
+    near(f.nymexMovePct, (3.3 / 3.255 - 1) * 100);
+    assert.deepEqual([f.expectedOpen, f.low, f.high], [312.15, 311.55, 312.75]);
     assert.ok(f.changeRupees > 0);
   });
 
@@ -180,7 +194,7 @@ describe("deskFigures", () => {
     near(f.premiumPct!, (307.9 / (3.255 * 92.6) - 1) * 100);
     assert.ok(f.premiumPct! > 0);
     // the move is the same in either currency - the rate is held still
-    near((f.nymexNowInr! / f.nymexAtCloseInr! - 1) * 100, f.movePct);
+    near((f.nymexNowInr! / f.nymexAtCloseInr! - 1) * 100, f.nymexMovePct);
   });
 
   it("has no rupee figures without a rate, and says so by leaving them null", () => {
@@ -200,7 +214,7 @@ describe("deskFigures", () => {
   it("ignores a typed price it cannot use", () => {
     const f = deskFigures(ITEM, { price: 0, at: 1 });
     assert.equal(f.typed, false);
-    near(f.expectedOpen, ITEM.expectedOpen);
+    assert.equal(f.expectedOpen, 306.1);
   });
 });
 

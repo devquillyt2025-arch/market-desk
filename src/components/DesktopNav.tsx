@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The desktop's navigation (1024px and up): one slim bar across the top with the five pages checked most through the day, a "More"
+ * The desktop's navigation (1024px and up): one slim bar across the top with the pinned pages, a "More"
  * panel for the rest (set out in groups, Settings among them), and the theme and lock buttons at the right. On a phone there is
  * no bar: the top bar and tab bar in MobileChrome.tsx take its place.
  * Both list the pages this device has chosen (lib/navPrefs.ts - edited from "Choose tabs" in More or on the Settings page); until it
@@ -31,7 +31,7 @@ const LOCK_PATH = "/lock";
 const PANEL_WIDTH = 544;
 
 const PILL = { type: "spring", stiffness: 500, damping: 36 } as const;
-const ITEM = "relative flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors";
+const ITEM = "relative flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors min-[1340px]:gap-2 min-[1340px]:px-3";
 
 function Pill() {
   return <motion.span layoutId="top-nav-pill" className="absolute inset-0 rounded-lg bg-accent/12 ring-1 ring-inset ring-accent/25" transition={PILL} />;
@@ -48,10 +48,10 @@ function Tab({ link, active }: { link: NavLink; active: boolean }) {
     >
       {active && <Pill />}
       <Icon className="relative z-10 size-[18px] shrink-0" />
-      {/* Full names from xl; the short ones (Portfolio, Links) where the bar is tight. */}
+      {/* Use short names where the bar is tight. */}
       <span className="relative z-10 whitespace-nowrap">
-        <span className="xl:hidden">{link.short ?? link.label}</span>
-        <span className="hidden xl:inline">{link.label}</span>
+        <span className="min-[1340px]:hidden">{link.short ?? link.label}</span>
+        <span className="hidden min-[1340px]:inline">{link.label}</span>
       </span>
     </Link>
   );

@@ -15,13 +15,10 @@ const segmentClass = (active: boolean) =>
 
 /**
  * The strip above the board: the tabs (the contracts, or the natural gas desk) on the left and, while the contracts are on
- * show, which sector, how they are ordered and whether they are cards or a compact list on the right. The Trade plan tab asks for a `slot` beside
- * the tabs (a callback ref) and puts its contract, status and price there, so they share the tabs' row - and drop under it when the
- * window is too narrow for both.
+ * show, which sector, how they are ordered and whether they are cards or a compact list on the right.
  */
 export default function BoardToolbar({
   leading,
-  slot,
   controls,
   filter,
   onFilter,
@@ -32,8 +29,6 @@ export default function BoardToolbar({
 }: {
   /** The tab strip. */
   leading: ReactNode;
-  /** Gives the page a place beside the tabs to draw into (React's callback ref); left out, there is none. */
-  slot?: (node: HTMLElement | null) => void;
   /** Show the order and layout controls - only the contracts have any use for them. */
   controls: boolean;
   filter: BoardFilter;
@@ -46,7 +41,6 @@ export default function BoardToolbar({
   return (
     <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-3 pointer-coarse:min-h-11">
       {leading}
-      {slot && <div ref={slot} className="flex min-w-0 flex-1 basis-[44rem]" />}
       {controls && (
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Show a sector" className="inline-flex rounded-xl border border-border bg-card p-0.5">

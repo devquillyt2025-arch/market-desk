@@ -78,14 +78,6 @@ function toExpiry(day: string, month: string, year: string): string | null {
  * (see withFutureExpiries) - ignored for options and for futures that name their month.
  */
 export function parseScrip(scrip: string, tradeType: unknown, futureExpiry: string | null = null): ParsedScrip | null {
-  /**
-   * Only the three indices have futures the journal handles - MCX futures aren't modelled anywhere else (Risk, charges,
-   * lot sizes), so a commodity future reads as an untracked underlying and is listed as left out, not imported mis-billed.
-   */
-  const futureInstrument = (name: string): Instrument | null => {
-    const instrument = INSTRUMENT_BY_REPORT_NAME[name.toUpperCase()];
-    return instrument && !isCommodityInstrument(instrument) ? instrument : null;
-  };
   const option = tradeType === "OPT" ? OPTION_SCRIP.exec(scrip.trim()) : null;
   if (option) {
     const [, name, day, month, year, type, strike] = option;
@@ -104,19 +96,18 @@ export function parseScrip(scrip: string, tradeType: unknown, futureExpiry: stri
     const [, name, day, month, year] = future;
     const expiry = toExpiry(day, month, year);
     if (!expiry) return null;
-    return { name, instrument: futureInstrument(name), expiry, optionType: null, strike: null };
+    return { name, instrument: INSTRUMENT_BY_REPORT_NAME[name.toUpperCase()] ?? null, expiry, optionType: null, strike: null };
   }
   const bare = tradeType === "FUT" ? BARE_FUTURE_SCRIP.exec(scrip.trim()) : null;
   if (bare) {
     const name = bare[1];
-    return { name, instrument: futureInstrument(name), expiry: futureExpiry, optionType: null, strike: null };
+    return { name, instrument: INSTRUMENT_BY_REPORT_NAME[name.toUpperCase()] ?? null, expiry: futureExpiry, optionType: null, strike: null };
   }
   return null;
 }
 
 /**
- * A report row for a journalled index future that doesn't name its expiry month - the expiry has to come from
- * somewhere else. A stock or commodity future is not one: it is left out of the journal, so nothing needs looking up.
+ * A tracked index or MCX future whose report row leaves the expiry to be resolved from trade history.
  */
 export function isUndatedFutureRow(row: Record<string, unknown>): boolean {
   if (row.trade_type !== "FUT" || typeof row.scrip_name !== "string" || FUTURE_SCRIP.test(row.scrip_name.trim())) return false;
@@ -216,7 +207,7 @@ export type ReportGroup = ParsedScrip & {
 export type GroupedReport = {
   /** Keyed by contract + the two dates - stable within a report. */
   groups: Map<string, ReportGroup>;
-  /** Rows in underlyings the journal doesn't track (stock options, silver, ...), with their names. */
+  /** Rows the journal couldn't read or doesn't track, with their names. */
   otherCount: number;
   otherNames: Set<string>;
   /** Sell minus buy over every row, the left-out ones included - the scope Upstox's charges are quoted over. */

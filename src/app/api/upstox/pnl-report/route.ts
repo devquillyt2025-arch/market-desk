@@ -7,8 +7,8 @@
  * 2026-27, Apr 2026 – Mar 2027). Upstox builds the report overnight, so a
  * trade closed today shows up from tomorrow.
  *
- * Upstox keeps index options (segment FO) and MCX crude oil / gold (segment
- * COM) in separate reports, so both are read and added together. How their rows
+ * Upstox keeps index derivatives (segment FO) and MCX derivatives (segment COM)
+ * in separate reports, so both are read and added together. How their rows
  * become trades — merging fills, telling which leg came first, MCX counting in
  * lots — is in pnlTrades.ts.
  */

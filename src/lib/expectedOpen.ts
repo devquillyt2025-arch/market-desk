@@ -133,7 +133,7 @@ export function lastScheduledCloseMs(nowMs: number): number {
   return nowMs;
 }
 
-/** NYMEX's own last update older than this means it is shut too (its weekend, or the daily break): the price is its last, not a live one. */
+/** A NYMEX quote older than this is marked stale. */
 export const NYMEX_STALE_MS = 45 * 60_000;
 /** A close reference this much older than MCX's last trade warrants a warning. */
 export const NYMEX_CLOSE_REFERENCE_WARNING_MS = 5 * 60_000;
@@ -158,7 +158,7 @@ export type ExpectedOpenItem = {
     /** NYMEX now, as of `asOf` (its feed runs ~10 minutes behind). */
     now: number;
     asOf: number;
-    /** NYMEX is shut too, so `now` is its last price. */
+    /** The last NYMEX quote is older than NYMEX_STALE_MS. */
     stale: boolean;
   };
   /** NYMEX's move since MCX last traded, in percent. */
@@ -168,7 +168,7 @@ export type ExpectedOpenItem = {
 
 export type ExpectedOpenUnavailable = {
   market: ExpectedOpenMarket;
-  reason: "no_contract" | "no_mcx_price" | "waiting_for_close_price" | "stale_close_price" | "no_global_price";
+  reason: "no_contract" | "no_mcx_price" | "waiting_for_close_price" | "stale_close_price" | "no_global_price" | "waiting_for_post_close_price";
 };
 
 /** Rupees per US dollar, and when Yahoo last updated it - to show NYMEX's dollar prices in rupees beside MCX's. */
@@ -244,19 +244,20 @@ export function assembleExpectedOpen(nowMs: number, inputs: readonly MarketInput
     if (state === "closed") anyClosed = true;
     else anyQuiet = true;
 
+    const closeMs = input.mcx?.lastTradeMs ?? lastScheduledCloseMs(nowMs);
+    const referenceAsOf = input.nymex?.atCloseAsOf ?? closeMs;
     if (!input.contract || !input.nymex) {
       items.push({ market: input.market, reason: "no_contract" });
     } else if (!input.mcx) {
       items.push({ market: input.market, reason: "no_mcx_price" });
     } else if (input.nymex.atClose === null) {
       items.push({ market: input.market, reason: "waiting_for_close_price" });
-    } else if (
-      (input.mcx.lastTradeMs ?? lastScheduledCloseMs(nowMs)) - (input.nymex.atCloseAsOf ?? input.mcx.lastTradeMs ?? nowMs) >
-      MAX_NYMEX_CLOSE_REFERENCE_AGE_MS
-    ) {
+    } else if (closeMs - referenceAsOf > MAX_NYMEX_CLOSE_REFERENCE_AGE_MS) {
       items.push({ market: input.market, reason: "stale_close_price" });
     } else if (!input.nymex.now) {
       items.push({ market: input.market, reason: "no_global_price" });
+    } else if (input.nymex.now.asOf < closeMs) {
+      items.push({ market: input.market, reason: "waiting_for_post_close_price" });
     } else {
       const implied = impliedOpen(input.mcx.price, input.nymex.atClose, input.nymex.now.price);
       if (!implied) {
@@ -272,7 +273,7 @@ export function assembleExpectedOpen(nowMs: number, inputs: readonly MarketInput
           symbol: input.nymex.symbol,
           label: input.nymex.label,
           atClose: input.nymex.atClose,
-          atCloseAsOf: input.nymex.atCloseAsOf ?? input.mcx.lastTradeMs ?? nowMs,
+          atCloseAsOf: referenceAsOf,
           now: input.nymex.now.price,
           asOf: input.nymex.now.asOf,
           stale: nowMs - input.nymex.now.asOf > NYMEX_STALE_MS,

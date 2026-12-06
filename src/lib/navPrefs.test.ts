@@ -57,6 +57,18 @@ describe("reading the saved choice", () => {
     assert.deepEqual(parsed?.order, ALL);
     assert.deepEqual(parsed?.hidden, ["/notes"]);
   });
+
+  it("adds Strategies to a saved desktop bar and preserves the existing phone tabs", () => {
+    const oldOrder = PHONE_NAV_ORDER.filter((href) => href !== "/strategies");
+    const hidden = ["/watchlist"];
+    const previousVisible = oldOrder.filter((href) => !hidden.includes(href));
+    const restored = parseNavPrefs(JSON.stringify({ order: oldOrder, hidden }));
+    assert.ok(restored);
+    assert.deepEqual(restored.order.filter((href) => href !== "/strategies"), oldOrder);
+    assert.deepEqual(restored.hidden, hidden);
+    assert.deepEqual(hrefs(topBarPages(restored)), [...previousVisible.slice(0, 5), "/strategies"]);
+    assert.deepEqual(hrefs(tabBarPages(restored)), previousVisible.slice(0, 4));
+  });
 });
 
 describe("which pages are shown", () => {
@@ -99,7 +111,7 @@ describe("editing the list", () => {
     assert.equal(moved.order[0], "/reports");
     assert.deepEqual(moved.order.slice(1), ALL.filter((h) => h !== "/reports"));
     const down = moveNavPage(start, "/dashboard", 2);
-    assert.deepEqual(down.order.slice(0, 3), ["/commodities", "/portfolio", "/dashboard"]);
+    assert.deepEqual(down.order.slice(0, 3), ["/commodities", "/strategies", "/dashboard"]);
   });
 
   it("clamps a move past either end, and a move to where it is changes nothing", () => {
@@ -170,14 +182,14 @@ describe("the phone's bar and More", () => {
 });
 
 describe("a desktop's top bar", () => {
-  it("is the five tabs checked through the day until the device chooses, and More holds every other page", () => {
-    assert.deepEqual(hrefs(topBarPages(null)), ["/dashboard", "/commodities", "/portfolio", "/watchlist", "/heatmap"]);
+  it("is the six default tabs until the device chooses, and More holds every other page", () => {
+    assert.deepEqual(hrefs(topBarPages(null)), ["/dashboard", "/commodities", "/strategies", "/portfolio", "/watchlist", "/heatmap"]);
     assert.equal(topBarPages(null).length + topBarMorePages(null).length, ALL.length);
   });
 
-  it("takes the first five shown of the device's own order, hidden pages skipped", () => {
+  it("takes the first six shown of the device's own order, hidden pages skipped", () => {
     const prefs = toggleNavPage(moveNavPage(defaultNavPrefs(false), "/reports", 0), "/dashboard");
-    assert.deepEqual(hrefs(topBarPages(prefs)), ["/reports", "/commodities", "/portfolio", "/watchlist", "/heatmap"]);
+    assert.deepEqual(hrefs(topBarPages(prefs)), ["/reports", "/commodities", "/strategies", "/portfolio", "/watchlist", "/heatmap"]);
     assert.ok(!hrefs(topBarMorePages(prefs)).includes("/dashboard"));
   });
 
@@ -189,7 +201,7 @@ describe("a desktop's top bar", () => {
     assert.equal(new Set([...bar, ...more]).size, bar.length + more.length);
   });
 
-  it("holds fewer than five when fewer are shown, and More is then empty", () => {
+  it("holds fewer than six when fewer are shown, and More is then empty", () => {
     const prefs: NavPrefs = { order: ALL, hidden: ALL.filter((h) => h !== "/reports" && h !== "/heatmap") };
     assert.deepEqual(hrefs(topBarPages(prefs)), ["/heatmap", "/reports"]);
     assert.deepEqual(topBarMorePages(prefs), []);

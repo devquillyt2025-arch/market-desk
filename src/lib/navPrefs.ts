@@ -1,5 +1,5 @@
 /**
- * Which pages a device's navigation shows, and in what order - pure, no React. On a desktop the first five are the top bar and on a
+ * Which pages a device's navigation shows, and in what order - pure, no React. On a desktop the first six are the top bar and on a
  * phone the first four are the bottom bar; the rest sit under "More". The choice is a per-device convenience, kept in localStorage like the
  * ticker list and the insight-tab switches; it never goes to Supabase, so there is nothing to migrate.
  *
@@ -32,6 +32,7 @@ export type NavPrefs = {
 const ALL: readonly string[] = NAV_PAGES.map((page) => page.href);
 const KNOWN = new Set(ALL);
 const ON_BAR = new Set(TAB_BAR.map((tab) => tab.href));
+const STRATEGIES = "/strategies";
 
 /** A desktop's default order. */
 export const DESKTOP_NAV_ORDER: readonly string[] = ALL;
@@ -45,7 +46,7 @@ export function defaultNavPrefs(phone: boolean): NavPrefs {
 
 /**
  * Reads what was saved; null when there is nothing usable (never customised, or unreadable). Paths this version doesn't know and
- * repeats are dropped, and a page the app gained since the choice was saved joins at the end - a new tab never goes missing.
+ * repeats are dropped. New pages join at the end, except Strategies, which joins the desktop bar's added slot.
  */
 export function parseNavPrefs(raw: string | null | undefined): NavPrefs | null {
   if (!raw) return null;
@@ -56,7 +57,15 @@ export function parseNavPrefs(raw: string | null | undefined): NavPrefs | null {
     const known = (list: unknown): string[] =>
       Array.isArray(list) ? [...new Set(list.filter((href): href is string => typeof href === "string" && KNOWN.has(href)))] : [];
     const saved = known(order);
-    return { order: [...saved, ...ALL.filter((href) => !saved.includes(href))], hidden: known(hidden) };
+    const hiddenPages = known(hidden);
+    const fullOrder = [...saved, ...ALL.filter((href) => !saved.includes(href))];
+    if (saved.length > 0 && !saved.includes(STRATEGIES)) {
+      fullOrder.splice(fullOrder.indexOf(STRATEGIES), 1);
+      // Keep the previous desktop tabs and phone bar in their saved order.
+      const priorDesktop = fullOrder.filter((href) => !hiddenPages.includes(href)).slice(0, TOP_BAR_SLOTS - 1).at(-1);
+      fullOrder.splice(priorDesktop ? fullOrder.indexOf(priorDesktop) + 1 : fullOrder.length, 0, STRATEGIES);
+    }
+    return { order: fullOrder, hidden: hiddenPages };
   } catch {
     return null;
   }
@@ -110,7 +119,7 @@ export function morePagesFor(prefs: NavPrefs | null): NavPage[] {
   return shownPages(prefs).filter((page) => !onBar.has(page.href));
 }
 
-/** A desktop's top bar: the first five pages shown (fewer if fewer are), each with its full name - the bar picks the short one where it is tight. */
+/** A desktop's top bar: the first six pages shown, with short labels where space is tight. */
 export function topBarPages(prefs: NavPrefs | null): NavPage[] {
   return shownPages(prefs).slice(0, TOP_BAR_SLOTS);
 }

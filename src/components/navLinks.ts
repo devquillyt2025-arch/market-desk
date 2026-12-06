@@ -17,6 +17,7 @@ import {
   NoteIcon,
   ReceiptIcon,
   SettingsIcon,
+  TargetIcon,
   TrendingUpIcon,
   WalletIcon,
 } from "@/components/icons";
@@ -28,6 +29,7 @@ export type NavLink = NavPage & { icon: Icon };
 const ICONS: Record<string, Icon> = {
   "/dashboard": DashboardIcon,
   "/commodities": CommoditiesIcon,
+  "/strategies": TargetIcon,
   "/portfolio": TrendingUpIcon,
   "/watchlist": EyeIcon,
   "/heatmap": GridIcon,

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fetchPnlCharges, fetchPnlTrades } from "@/lib/upstox/client";
 import { parseStoredReport, REPORT_CACHE_KEY } from "@/lib/upstox/reportCache";
+import type { UpstoxSessionReport } from "@/lib/upstox/sessionReport";
 import {
   isUpstoxPnlChargesError,
   isUpstoxPnlTradesError,
@@ -40,9 +41,12 @@ export function useUpstoxReport(): UpstoxReportState {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const tradesRef = useRef<UpstoxReportTrade[] | null>(null);
+  const requestRef = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++requestRef.current;
     const result = await fetchPnlTrades();
+    if (request !== requestRef.current) return;
     setLoading(false);
     if (isUpstoxPnlTradesError(result)) {
       // Nothing on screen yet: fall back to what this device last saw. Only on failure, so a normal load never flashes an old copy.
@@ -101,9 +105,9 @@ export type PnlChargesState = {
  * Upstox's charges for a scope and window - what takes gross P&L to net. Refetched whenever the scope or the window changes;
  * `enabled` holds it back (until there is a report to take the charges of).
  */
-export function usePnlCharges(scope: UpstoxSummaryScope, from: string, to: string, enabled: boolean): PnlChargesState {
+export function usePnlCharges(scope: UpstoxSummaryScope, from: string, to: string, enabled: boolean, reportFetchedAt?: number | null): PnlChargesState {
   const [attempt, setAttempt] = useState(0);
-  const key = `${scope}|${from}|${to}|${attempt}`;
+  const key = `${scope}|${from}|${to}|${attempt}|${reportFetchedAt ?? ""}`;
   // Keyed by what was asked for, so a change shows as loading without resetting state inside the effect.
   const [loaded, setLoaded] = useState<{ key: string; charges: UpstoxChargesBreakdown | null; error: string | null } | null>(null);
 
@@ -121,4 +125,26 @@ export function usePnlCharges(scope: UpstoxSummaryScope, from: string, to: strin
 
   const current = enabled && loaded?.key === key ? loaded : null;
   return { charges: current?.charges ?? null, loading: enabled && current === null, error: current?.error ?? null, retry: () => setAttempt((n) => n + 1) };
+}
+
+export function usePnlSession(enabled: boolean, today: string, reportFetchedAt: number | null) {
+  const key = `${today}|${reportFetchedAt ?? ""}`;
+  const [loaded, setLoaded] = useState<{ key: string; report: UpstoxSessionReport | null } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const response = await fetch("/api/upstox/pnl-session", { cache: "no-store", signal: controller.signal });
+        const report = response.ok ? await response.json() as UpstoxSessionReport : null;
+        if (!controller.signal.aborted) setLoaded({ key, report: report?.date === today ? report : null });
+      } catch {
+        if (!controller.signal.aborted) setLoaded({ key, report: null });
+      }
+    }
+    void read();
+    return () => controller.abort();
+  }, [enabled, key, today]);
+  const report = enabled && loaded?.key === key ? loaded.report : null;
+  return { report, unavailable: enabled && loaded?.key === key && report === null };
 }

@@ -36,6 +36,7 @@ export {
 };
 
 const supabase = createClient();
+const TRADE_UPSERT_OPTIONS = { onConflict: "id", defaultToNull: false };
 
 export type AddTradeEntryInput = {
   entryDate: string;
@@ -259,9 +260,8 @@ export async function importTradeEntries(data: unknown): Promise<ImportTradeEntr
       sellPrice: entry.sell_price,
     });
     return {
-      // Every row needs the same keys for a single bulk upsert statement —
-      // generate an id here rather than omitting it for new entries.
-      id: entry.id ?? crypto.randomUUID(),
+      // Postgres supplies the default UUID when a new row has no ID.
+      id: entry.id ?? undefined,
       entry_date: entry.entry_date,
       instrument: entry.instrument,
       strike_price: entry.strike_price ?? null,
@@ -279,7 +279,7 @@ export async function importTradeEntries(data: unknown): Promise<ImportTradeEntr
     };
   });
 
-  const { error } = await supabase.from("trade_entries").upsert(rows, { onConflict: "id" });
+  const { error } = await supabase.from("trade_entries").upsert(rows, TRADE_UPSERT_OPTIONS);
   if (error) throw error;
 
   const updated = entries.filter((e) => e.id && existingIds.has(e.id)).length;
@@ -317,7 +317,7 @@ export async function applyUpstoxTrades(writes: UpstoxTradeWrite[], removeIds: s
   let saved = writes;
   if (writes.length > 0) {
     const rows = writes.map(({ trade, entry }) => ({
-      id: entry?.id ?? crypto.randomUUID(),
+      id: entry?.id,
       entry_date: trade.entryDate,
       instrument: trade.instrument,
       strike_price: trade.strike,
@@ -333,12 +333,12 @@ export async function applyUpstoxTrades(writes: UpstoxTradeWrite[], removeIds: s
       remarks: entry?.remarks ?? null,
       updated_at: now,
     }));
-    let { error } = await supabase.from("trade_entries").upsert(rows, { onConflict: "id" });
+    let { error } = await supabase.from("trade_entries").upsert(rows, TRADE_UPSERT_OPTIONS);
     if (error && isInstrumentCheckError(error)) {
       saved = writes.filter(({ trade }) => isIndexInstrument(trade.instrument));
       if (saved.length < writes.length) {
         const indexRows = rows.filter((row) => isIndexInstrument(row.instrument));
-        error = indexRows.length === 0 ? null : (await supabase.from("trade_entries").upsert(indexRows, { onConflict: "id" })).error;
+        error = indexRows.length === 0 ? null : (await supabase.from("trade_entries").upsert(indexRows, TRADE_UPSERT_OPTIONS)).error;
       }
     }
     if (error) throw error;

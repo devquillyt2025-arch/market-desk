@@ -1,7 +1,7 @@
 /**
  * What the planner remembers on this device: the contract and the timeframe. Saved the way the ticker and tab choices are (localStorage,
  * read through an external store), so a reload comes back to the same view.
- * Anything unreadable or out of range falls back to its default. The contract is shared: the Natural gas tab reads and sets the same one.
+ * Anything unreadable or out of range falls back to its default. Natural Gas and Trade Plan share the contract choice.
  */
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";

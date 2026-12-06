@@ -7,6 +7,8 @@
 
 import { NextResponse } from "next/server";
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 export type UpstoxGetError = { error: string; status: number; detail?: string };
 export type UpstoxGetResult = { body: unknown } | UpstoxGetError;
 
@@ -24,6 +26,7 @@ export async function upstoxGet(token: string, path: string): Promise<UpstoxGetR
       // Account data — positions move all session, and a report is only
       // fetched when someone asks for it.
       cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
     return { error: "Couldn't reach Upstox.", status: 502 };

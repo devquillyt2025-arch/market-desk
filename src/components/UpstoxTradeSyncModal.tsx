@@ -207,7 +207,7 @@ export default function UpstoxTradeSyncModal({ onClose }: { onClose: () => void 
             <Select value={String(fy)} onChange={changeFy} options={fyOptions} />
           </div>
           <p className="flex-1 text-xs text-muted-foreground">
-            From Upstox&apos;s P&amp;L report, index options and MCX. A day&apos;s trades show up there from the next day.
+            Index and MCX futures and options from Upstox&apos;s P&amp;L report. Trades appear from the next day.
           </p>
         </div>
 

@@ -13,16 +13,18 @@
  * month. Each choice is kept on its own, and while another choice's answer is on its way the old one stays up, marked `pending`.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { isExpectedOpenError, type ExpectedOpenError, type ExpectedOpenResult } from "@/lib/expectedOpen";
 import type { ContractPref } from "@/lib/natgasContract";
 
 export const EXPECTED_OPEN_POLL_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 45_000;
 
-async function fetchExpectedOpen(contract: ContractPref | null): Promise<ExpectedOpenResult | ExpectedOpenError> {
+async function fetchExpectedOpen(contract: ContractPref | null, signal: AbortSignal): Promise<ExpectedOpenResult | ExpectedOpenError> {
   try {
-    const res = await fetch(contract === null ? "/api/expected-open" : `/api/expected-open?contract=${encodeURIComponent(contract)}`, { cache: "no-store" });
+    const path = contract === null ? "/api/expected-open" : `/api/expected-open?contract=${encodeURIComponent(contract)}`;
+    const res = await fetch(path, { cache: "no-store", signal });
     const body: unknown = await res.json();
     if (res.ok && body && typeof body === "object" && Array.isArray((body as ExpectedOpenResult).items)) return body as ExpectedOpenResult;
     const message = body && typeof body === "object" ? (body as Partial<ExpectedOpenError>).error : undefined;
@@ -39,63 +41,65 @@ async function fetchExpectedOpen(contract: ContractPref | null): Promise<Expecte
  */
 const remembered = new Map<string, ExpectedOpenResult>();
 
+function recentAnswer(asked: string, maxAge: number) {
+  const result = remembered.get(asked);
+  if (!result) return null;
+  const now = Date.now();
+  return now - result.fetchedAt <= maxAge && (result.reopensAt === null || now < result.reopensAt) ? { asked, result } : null;
+}
+
 export type ExpectedOpenState = {
   /** The latest answer; null until the first one lands, or after repeated failures. */
   result: ExpectedOpenResult | null;
   /** The Upstox token has lapsed, so MCX's last price can't be read - the Live Portfolio and Watchlist banners already say so. */
   tokenExpired: boolean;
-  lastPolledAt: number | null;
+  /** The most recent attempt failed for a reason other than an expired token. */
+  failing: boolean;
   /** The answer on screen is for another choice of contract than the one asked for: the new one is still on its way. */
   pending: boolean;
 };
 
 export function useExpectedOpen(enabled = true, pollMs = EXPECTED_OPEN_POLL_MS, contract: ContractPref | null = null): ExpectedOpenState {
   const asked = contract ?? "";
-  const [answer, setAnswer] = useState<{ asked: string; result: ExpectedOpenResult } | null>(() => {
-    const held = remembered.get(asked);
-    return held ? { asked, result: held } : null;
-  });
+  const [answer, setAnswer] = useState(() => recentAnswer(asked, 2 * pollMs));
   const [tokenExpired, setTokenExpired] = useState(false);
-  const [lastPolledAt, setLastPolledAt] = useState<number | null>(null);
-  const failures = useRef(0);
-
-  const poll = useCallback(
-    async (isCancelled: () => boolean) => {
-      const key = contract ?? "";
-      const latest = await fetchExpectedOpen(contract);
-      if (isCancelled()) return;
-      if (isExpectedOpenError(latest)) {
-        failures.current += 1;
-        setTokenExpired(latest.error === "token_expired");
-        if (failures.current >= 2 || latest.error === "token_expired") {
-          remembered.delete(key);
-          setAnswer(null);
-        }
-        return;
-      }
-      failures.current = 0;
-      setTokenExpired(false);
-      remembered.set(key, latest);
-      setAnswer({ asked: key, result: latest });
-      setLastPolledAt(latest.fetchedAt);
-    },
-    [contract],
-  );
+  const [failing, setFailing] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    let inFlight = false;
-    const isCancelled = () => cancelled;
+    let failures = 0;
+    let activeRequest: AbortController | null = null;
 
     async function tick() {
-      if (inFlight || document.hidden) return;
-      inFlight = true;
-      try {
-        await poll(isCancelled);
-      } finally {
-        inFlight = false;
+      if (activeRequest || document.hidden) return;
+      const request = new AbortController();
+      activeRequest = request;
+      const timeout = setTimeout(() => request.abort(), REQUEST_TIMEOUT_MS);
+      const latest = await fetchExpectedOpen(contract, request.signal);
+      clearTimeout(timeout);
+      activeRequest = null;
+      if (cancelled) return;
+
+      if (isExpectedOpenError(latest)) {
+        failures += 1;
+        const expired = latest.error === "token_expired";
+        setTokenExpired(expired);
+        setFailing(!expired);
+        if (failures >= 2 || expired) {
+          remembered.delete(asked);
+          setAnswer(null);
+        } else {
+          const now = Date.now();
+          setAnswer((previous) => previous?.result.reopensAt != null && previous.result.reopensAt <= now ? null : previous);
+        }
+        return;
       }
+      failures = 0;
+      setTokenExpired(false);
+      setFailing(false);
+      remembered.set(asked, latest);
+      setAnswer({ asked, result: latest });
     }
 
     void tick();
@@ -103,10 +107,11 @@ export function useExpectedOpen(enabled = true, pollMs = EXPECTED_OPEN_POLL_MS, 
     document.addEventListener("visibilitychange", tick);
     return () => {
       cancelled = true;
+      activeRequest?.abort();
       clearInterval(interval);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [enabled, pollMs, poll]);
+  }, [asked, contract, enabled, pollMs]);
 
-  return { result: answer?.result ?? null, tokenExpired, lastPolledAt, pending: answer !== null && answer.asked !== asked };
+  return { result: answer?.result ?? null, tokenExpired, failing, pending: answer !== null && answer.asked !== asked };
 }

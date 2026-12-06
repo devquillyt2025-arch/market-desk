@@ -16,10 +16,10 @@ const POLL_SHUT_MS = 60_000;
 
 type Answer = { ok: true; data: PlannerResult } | { ok: false; error: string; tokenExpired: boolean };
 
-async function fetchPlanner(tf: Timeframe, contract: ContractPref): Promise<Answer> {
+async function fetchPlanner(tf: Timeframe, contract: ContractPref, signal: AbortSignal): Promise<Answer> {
   try {
     const choice = contract === "default" ? "" : `&contract=${encodeURIComponent(contract)}`;
-    const res = await fetch(`/api/natgas-planner?tf=${tf}${choice}`, { cache: "no-store" });
+    const res = await fetch(`/api/natgas-planner?tf=${tf}${choice}`, { cache: "no-store", signal });
     const body: unknown = await res.json();
     if (res.ok && body && typeof body === "object" && Array.isArray((body as PlannerResult).timeframes)) return { ok: true, data: body as PlannerResult };
     const message = body && typeof body === "object" ? (body as { error?: string }).error : undefined;
@@ -56,7 +56,7 @@ export function useNatgasPlanner(tf: Timeframe, contract: ContractPref, enabled 
 
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
+    const request = new AbortController();
     let inFlight = false;
 
     async function tick(force: boolean) {
@@ -66,8 +66,8 @@ export function useNatgasPlanner(tf: Timeframe, contract: ContractPref, enabled 
       if (!force && !due) return;
       inFlight = true;
       try {
-        const answer = await fetchPlanner(tf, contract);
-        if (cancelled) return;
+        const answer = await fetchPlanner(tf, contract, request.signal);
+        if (request.signal.aborted) return;
         lastAsked.current = asking;
         lastAt.current = Date.now();
         if (answer.ok) {
@@ -93,7 +93,7 @@ export function useNatgasPlanner(tf: Timeframe, contract: ContractPref, enabled 
     const onVisible = () => void tick(false);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      cancelled = true;
+      request.abort();
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };

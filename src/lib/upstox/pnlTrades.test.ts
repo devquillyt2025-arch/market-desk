@@ -127,21 +127,15 @@ describe("index futures in the report", () => {
     assert.equal(grossPnl, 22750);
   });
 
-  it("leaves MCX and stock futures out of the journal, and looks nothing up for them", () => {
-    // MCX futures aren't modelled anywhere else (Risk, charges, lot sizes); a stock future isn't an underlying the journal holds.
-    for (const name of ["CRUDEOIL", "GOLD", "NATURALGAS", "RELIANCE"]) {
-      const row = { ...NIFTY_FUT_ROW, scrip_name: name };
-      assert.equal(parseScrip(name, "FUT")?.instrument, null, name);
-      assert.equal(isUndatedFutureRow(row), false, name);
-      assert.deepEqual(datesNeedingFills([row]), [], name);
-      const { groups, otherCount, otherNames } = groupReportRows([row]);
-      assert.equal(groups.size, 0, name);
-      assert.equal(otherCount, 1, name);
-      assert.deepEqual([...otherNames], [name], name);
-    }
-    // ... nor from a dated name.
-    assert.equal(parseScrip("CRUDEOIL 19 Nov 2026", "FUT")?.instrument, null);
-    assert.equal(parseScrip("NIFTY 29 Dec 2026", "FUT")?.instrument, "NIFTY");
+  it("leaves untracked futures out of the journal and skips their trade history", () => {
+    const row = { ...NIFTY_FUT_ROW, scrip_name: "RELIANCE" };
+    assert.equal(parseScrip("RELIANCE 29 Dec 2026", "FUT")?.instrument, null);
+    assert.equal(isUndatedFutureRow(row), false);
+    assert.deepEqual(datesNeedingFills([row]), []);
+    const { groups, otherCount, otherNames } = groupReportRows([row]);
+    assert.equal(groups.size, 0);
+    assert.equal(otherCount, 1);
+    assert.deepEqual([...otherNames], ["RELIANCE"]);
   });
 
   it("needs the trade history for a same-day trade too, but only a tracked one, and asks for it once", () => {
@@ -191,6 +185,53 @@ describe("index futures in the report", () => {
 });
 
 describe("MCX rows in the report", () => {
+  it("imports a dated MCX future and leaves its strike and option type empty", () => {
+    assert.deepEqual(parseScrip("CRUDEOIL 19 Nov 2026 FUT", "FUT"), {
+      name: "CRUDEOIL",
+      instrument: "CRUDEOIL",
+      expiry: "2026-11-19",
+      optionType: null,
+      strike: null,
+    });
+  });
+
+  it("imports an undated Natural Gas Mini future using the MCX fills and lot multiplier", () => {
+    const row = {
+      scrip_name: "NATGASMINI", trade_type: "FUT", quantity: 2,
+      buy_date: "04-12-2026", buy_average: 320.2, buy_amount: 160100,
+      sell_date: "04-12-2026", sell_average: 325.4, sell_amount: 162700,
+    };
+    const buy = futureFill({
+      tradeId: "20", symbol: "NATGASMINI", date: "2026-12-04", expiry: "2026-12-28", quantity: 2, price: 320.2,
+    });
+    const sell = { ...buy, tradeId: "10", side: "SELL" as const, price: 325.4 };
+    const fills = [buy, sell, { ...buy, tradeId: "1", optionType: "CE", strike: 320 }];
+
+    assert.equal(isUndatedFutureRow(row), true);
+    assert.deepEqual(datesNeedingFills([row]), ["2026-12-04", "2026-12-04"]);
+    const { groups, otherCount, grossPnl } = groupReportRows(withFutureExpiries([row], fills));
+    assert.equal(otherCount, 0);
+    assert.equal(groups.size, 1);
+    const [[key, group]] = groups;
+    assert.equal(firstSideOf(group, fills), "SELL");
+    assert.deepEqual(tradesFromGroups(groups, new Map([[key, "SELL"]])), [{
+      key,
+      instrument: "NATGASMINI",
+      strike: null,
+      optionType: null,
+      expiry: "2026-12-28",
+      side: "sell",
+      entryDate: "2026-12-04",
+      closingDate: "2026-12-04",
+      quantity: 500,
+      lots: 2,
+      buyPrice: 320.2,
+      sellPrice: 325.4,
+      pnl: 2600,
+    }]);
+    assert.equal(grossPnl, 2600);
+  });
+
   it("brings lots up to units - the indices already count units", () => {
     assert.equal(reportQuantityInUnits("CRUDEOIL", 2), 200);
     assert.equal(reportQuantityInUnits("CRUDEOILM", 2), 20);

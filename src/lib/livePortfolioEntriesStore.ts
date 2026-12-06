@@ -27,6 +27,7 @@ const supabase = createClient();
 
 /** Last-known result, kept warm so revisiting the tab paints instantly instead of flashing a skeleton. */
 let cachedEntries: LivePortfolioEntry[] | null = null;
+const positionSyncListeners = new Set<() => void>();
 
 /** Synchronous — for a view's initial state, so it can skip the skeleton on a repeat visit. */
 export function getCachedLivePortfolioEntries(): LivePortfolioEntry[] | null {
@@ -167,6 +168,7 @@ export function syncLivePortfolioWithUpstox(positions: UpstoxPosition[], today: 
     if (error) throw error;
 
     const result = { added: plan.inserts.length, updated: plan.updates.length, closed: plan.closes.length };
+    for (const listener of positionSyncListeners) listener();
     logEvent(`Synced live portfolio from Upstox: ${result.added} added, ${result.updated} updated, ${result.closed} closed`);
     if (commoditiesRejected) throw new CommodityStorageMissingError();
     return result;
@@ -187,7 +189,12 @@ export async function deleteLivePortfolioEntry(id: string): Promise<void> {
   if (entry) logEvent(`Deleted live portfolio position: ${entry.entry_date}`);
 }
 
-/** Keeps every open session in sync via Supabase Realtime, same as tradeEntriesStore.ts. */
+/** Refreshes same-page readers after a sync, and other open sessions via Supabase Realtime. */
 export function subscribeToLivePortfolioChanges(callback: () => void): () => void {
-  return subscribeToTableChanges("live_portfolio_entries", callback);
+  positionSyncListeners.add(callback);
+  const unsubscribe = subscribeToTableChanges("live_portfolio_entries", callback);
+  return () => {
+    positionSyncListeners.delete(callback);
+    unsubscribe();
+  };
 }

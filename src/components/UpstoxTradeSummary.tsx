@@ -1,204 +1,88 @@
 "use client";
 
-/**
- * The "Upstox Trade Summary" at the top of Reports - gross and net P&L, charges broken down, ROI, profit factor and win
- * rate for the time frame, laid out the way Upstox's own P&L screen shows them. It is worked out from the same Upstox report
- * rows as Performance and every chart below it, so the cards can't disagree; the one thing the rows don't carry, the
- * charges, is Upstox's own figure for the same window. Like Upstox, a trade is a report row: a 3-lot exit that filled in three
- * pieces is three trades.
- */
-
 import { AnimatePresence } from "framer-motion";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import { fullReportDate, reportTone } from "@/app/reports/ReportCharts";
+import styles from "@/app/reports/reports.module.css";
 import { XIcon } from "@/components/icons";
 import Modal from "@/components/Modal";
 import type { ReportSummary } from "@/lib/calculateReports";
-import { pnlColorClass } from "@/lib/format";
+import { formatINRExact } from "@/lib/format";
 import type { PnlChargesState } from "@/lib/useUpstoxReport";
 import { UPSTOX_SUMMARY_SCOPE_LABELS, type UpstoxChargesBreakdown, type UpstoxSummaryScope } from "@/lib/upstox/types";
 
-const inrPaise = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-function formatDate(iso: string): string {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
-
-/** Every line of Upstox's charges popup the API can supply — the last three only show up when non-zero. */
-const CHARGE_LINES: { key: keyof UpstoxChargesBreakdown; label: string; always: boolean }[] = [
-  { key: "brokerage", label: "Brokerage", always: true },
-  { key: "gst", label: "GST", always: true },
-  { key: "stt", label: "Securities transaction tax", always: true },
-  { key: "stampDuty", label: "Stamp duty", always: true },
-  { key: "transactionAndSebi", label: "Transaction charges & SEBI fees", always: true },
-  { key: "clearing", label: "Clearing charges", always: false },
-  { key: "ipft", label: "IPFT charges", always: false },
-  { key: "demat", label: "Demat charges", always: false },
+const CHARGE_LINES: [keyof UpstoxChargesBreakdown, string][] = [
+  ["brokerage", "Brokerage"], ["gst", "GST"], ["stt", "Securities transaction tax"], ["stampDuty", "Stamp duty"],
+  ["transactionAndSebi", "Exchange charges and SEBI fees"], ["clearing", "Clearing charges"], ["ipft", "IPFT"], ["demat", "Demat charges"],
 ];
 
-function Row({ label, value, className = "", strong = false }: { label: React.ReactNode; value: string; className?: string; strong?: boolean }) {
-  return (
-    <div className={`flex items-center justify-between gap-3 py-1.5 text-sm ${strong ? "font-semibold" : ""}`}>
-      <dt className={strong ? "" : "text-muted-foreground"}>{label}</dt>
-      <dd className={`font-mono tabular-nums ${className}`}>{value}</dd>
-    </div>
-  );
+function SummaryRow({ label, value, color = 0, net }: { label: ReactNode; value: string; color?: number; net?: boolean }) {
+  return <div className={`${styles.resultRow} ${net ? styles.netRow : ""}`}>
+    <dt>{label}</dt><dd className={reportTone(color)}>{value}</dd>
+  </div>;
 }
 
-type ChargesDialogProps = {
-  charges: UpstoxChargesBreakdown;
-  segment: UpstoxSummaryScope;
-  /** e.g. "F&O · 04 Aug 2026 – 02 Nov 2026" — which figures these are. */
-  caption: string;
-  onClose: () => void;
-};
-
-/** "Charges and Breakdown" popup, like the one behind Upstox's own "Charges & taxes" link. */
-function ChargesDialog({ charges, segment, caption, onClose }: ChargesDialogProps) {
-
-  return (
-    <Modal onClose={onClose} ariaLabelledBy="charges-dialog-title" className="flex sm:max-w-md flex-col overflow-hidden print:hidden">
-      <div className="flex items-center justify-between border-b border-border px-5 py-4">
-        <div>
-          <h2 id="charges-dialog-title" className="text-lg font-semibold tracking-tight">
-            Charges and Breakdown
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">{caption}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <XIcon className="size-4" />
-        </button>
-      </div>
-      <dl className="px-5 py-3">
-        {CHARGE_LINES.filter((line) => line.always || charges[line.key] !== 0).map((line) => (
-          <Row
-            key={line.key}
-            // The tax Upstox's API files under "stt" is the commodities transaction tax on MCX - both, when the two are added together.
-            label={line.key === "stt" ? (segment === "COM" ? "Commodities transaction tax" : segment === "ALL" ? "Securities & commodities transaction tax" : line.label) : line.label}
-            value={inrPaise.format(charges[line.key])}
-          />
-        ))}
-        <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-2 pb-1.5 text-sm font-semibold">
-          <dt>Total</dt>
-          <dd className="font-mono tabular-nums">{inrPaise.format(charges.total)}</dd>
-        </div>
+function ChargesDialog({ charges, scope, caption, onClose }: {
+  charges: UpstoxChargesBreakdown; scope: UpstoxSummaryScope; caption: string; onClose: () => void;
+}) {
+  return <Modal onClose={onClose} ariaLabelledBy="charges-dialog-title" className={styles.reportModal}>
+    <header className={styles.modalHead}>
+      <div><h2 id="charges-dialog-title">Charges and Breakdown</h2><p className={styles.panelNote}>{caption}</p></div>
+      <button type="button" onClick={onClose} className={styles.calendarButton} aria-label="Close"><XIcon className="size-4" /></button>
+    </header>
+    <div className={styles.modalBody}>
+      <dl className={styles.resultRows}>
+        {CHARGE_LINES.map(([key, label], i) => i < 5 || charges[key] !== 0 ? <SummaryRow key={key}
+          label={key !== "stt" ? label : scope === "COM" ? "Commodities transaction tax" : scope === "ALL" ? "Securities and commodities tax" : label}
+          value={formatINRExact(charges[key])} /> : null)}
       </dl>
-    </Modal>
-  );
+      <dl className={styles.modalTotal}><SummaryRow label="Total charges" value={formatINRExact(charges.total)} net /></dl>
+    </div>
+  </Modal>;
 }
 
-
-type Props = {
-  scope: UpstoxSummaryScope;
-  /** yyyy-mm-dd - the window the figures are for. */
-  from: string;
-  to: string;
-  /** Of the trades in the window. */
-  summary: ReportSummary;
-  /** Total bought over the window's trades - the base of ROI %. */
-  buyValue: number;
-  charges: PnlChargesState;
-};
-
-export default function UpstoxTradeSummary({ scope, from, to, summary, buyValue, charges }: Props) {
+export default function UpstoxTradeSummary({ scope, from, to, summary, buyValue, charges }: {
+  scope: UpstoxSummaryScope; from: string; to: string; summary: ReportSummary; buyValue: number; charges: PnlChargesState;
+}) {
   const [showCharges, setShowCharges] = useState(false);
   const total = charges.charges?.total ?? null;
-
-  let body: React.ReactNode;
-  if (summary.totalTrades === 0) {
-    body = (
-      <p className="py-6 text-center text-sm text-muted-foreground">
-        No {UPSTOX_SUMMARY_SCOPE_LABELS[scope]} trades closed on Upstox in this range.
-      </p>
-    );
-  } else {
-    const gross = summary.totalPnl;
-    const net = total === null ? null : gross - total;
-    const roiPct = buyValue > 0 ? (gross / buyValue) * 100 : null;
-    const profitFactor = summary.grossLoss < 0 ? summary.grossProfit / Math.abs(summary.grossLoss) : null;
-    const winPct = Math.round((summary.winCount / summary.totalTrades) * 100);
-
-    body = (
-      <div className="grid gap-3 lg:grid-cols-2">
-        <dl className="rounded-lg border border-border bg-card px-4 py-2">
-          <Row label="Gross P&L" value={inrPaise.format(gross)} className={pnlColorClass(gross)} strong />
-          <Row
-            label="Net P&L"
-            value={net === null ? (charges.error ? "—" : "…") : inrPaise.format(net)}
-            className={net === null ? "text-muted-foreground" : pnlColorClass(net)}
-          />
-          <Row
-            label={
-              charges.charges ? (
-                <button
-                  type="button"
-                  onClick={() => setShowCharges(true)}
-                  aria-haspopup="dialog"
-                  className="text-accent underline underline-offset-4 hover:opacity-80 print:text-muted-foreground print:no-underline"
-                >
-                  Charges &amp; taxes
-                </button>
-              ) : (
-                "Charges & taxes"
-              )
-            }
-            value={total === null ? (charges.error ? "—" : "…") : inrPaise.format(total)}
-            className={total === null ? "text-muted-foreground" : ""}
-          />
-          {charges.error && (
-            <p className="pb-1.5 text-xs text-muted-foreground">
-              Couldn&apos;t load Upstox&apos;s charges{charges.error === "network_error" ? " - no internet connection" : charges.error === "token_expired" ? " - the token has expired" : ` - ${charges.error}`}.{" "}
-              <button type="button" onClick={charges.retry} className="font-medium text-accent hover:underline">
-                Try again
-              </button>
-            </p>
-          )}
-        </dl>
-
-        <dl className="rounded-lg border border-border bg-card px-4 py-2">
-          <Row label="ROI %" value={roiPct === null ? "—" : `${roiPct.toFixed(2)}%`} strong />
-          <Row
-            label="Profit factor"
-            value={profitFactor === null ? (summary.grossProfit > 0 ? "∞" : "—") : profitFactor.toFixed(2)}
-            className={profitFactor === null ? "" : pnlColorClass(profitFactor - 1)}
-          />
-          <Row label="Winning trades (₹)" value={inrPaise.format(summary.grossProfit)} />
-          <Row label="Losing trades (₹)" value={inrPaise.format(summary.grossLoss)} />
-          <Row label="Winning trades (%)" value={`${summary.winCount}/${summary.totalTrades} (${winPct}%)`} />
-        </dl>
-      </div>
-    );
-  }
+  const net = total === null ? null : summary.netPnl;
+  const roi = buyValue > 0 ? `${(summary.totalPnl / buyValue * 100).toFixed(2)}%` : "—";
+  const profitFactor = summary.profitFactor === null ? summary.grossProfit > 0 ? "∞" : "—" : summary.profitFactor.toFixed(2);
+  const scopeName = UPSTOX_SUMMARY_SCOPE_LABELS[scope];
+  const pendingAmount = charges.loading ? "…" : "—";
 
   return (
-    <section className="rounded-xl border border-border bg-background p-4 sm:p-5">
-      <h2 className="text-sm font-medium">Upstox Trade Summary</h2>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        As of {formatDate(from)} – {formatDate(to)} · {UPSTOX_SUMMARY_SCOPE_LABELS[scope]} trades closed in this range, from Upstox&apos;s
-        P&amp;L report. Each report row counts as a trade, as Upstox counts them. ROI is gross P&amp;L over the total bought.
-      </p>
-      <div className="mt-3">{body}</div>
-
+    <section className={styles.panel} aria-labelledby="upstox-trade-summary">
+      <header className={styles.panelHead}><div>
+        <h2 id="upstox-trade-summary">Upstox Trade Summary</h2>
+        <p className={styles.panelNote}>Filed closes · {scopeName}</p>
+      </div></header>
+      {summary.totalTrades === 0 && !total ? <div className={styles.emptyChart}>
+        <p>No {scopeName} trades closed on Upstox in this range.</p>
+      </div> : <>
+        <dl className={styles.resultRows}>
+          <SummaryRow label="Gross P&L" value={formatINRExact(summary.totalPnl)} color={summary.totalPnl} />
+          <SummaryRow label={charges.charges ? <button type="button" onClick={() => setShowCharges(true)}
+            aria-haspopup="dialog" className={styles.chargeLink}>Charges &amp; taxes</button> : "Charges & taxes"}
+            value={total === null ? pendingAmount : formatINRExact(total)} />
+        </dl>
+        <dl className={styles.modalTotal}><SummaryRow label="Net P&L" value={net === null ? pendingAmount : formatINRExact(net)} color={net ?? 0} net /></dl>
+        <dl className={styles.extraStats}>
+          <div><dt title="Gross P&L over total bought">Gross ROI</dt><dd>{roi}</dd></div>
+          <div><dt>Profit factor</dt><dd>{profitFactor}</dd></div>
+          <div><dt>Winning trades</dt><dd className={reportTone(summary.grossProfit)}>{formatINRExact(summary.grossProfit)}</dd></div>
+          <div><dt>Losing trades</dt><dd className={reportTone(summary.grossLoss)}>{formatINRExact(summary.grossLoss)}</dd></div>
+        </dl>
+        <p className={styles.panelNote}>Each Upstox report row counts as a trade. Gross ROI uses the total buy value.</p>
+      </>}
+      {charges.error && <p className={styles.panelNote}>
+        Charges are unavailable. <button type="button" className={styles.chargeLink} onClick={charges.retry}>Try again</button>
+      </p>}
       <AnimatePresence>
-        {showCharges && charges.charges && (
-          <ChargesDialog
-            key="charges"
-            charges={charges.charges}
-            segment={scope}
-            caption={`${UPSTOX_SUMMARY_SCOPE_LABELS[scope]} · ${formatDate(from)} – ${formatDate(to)}`}
-            onClose={() => setShowCharges(false)}
-          />
-        )}
+        {showCharges && charges.charges && <ChargesDialog key="charges" charges={charges.charges} scope={scope}
+          caption={`${scopeName} · ${fullReportDate(from)} – ${fullReportDate(to)}`} onClose={() => setShowCharges(false)} />}
       </AnimatePresence>
     </section>
   );

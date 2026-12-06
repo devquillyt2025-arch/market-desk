@@ -11,6 +11,7 @@
 
 import { NextResponse } from "next/server";
 
+import { istDateString } from "@/lib/calculateStrategy";
 import { isUpstoxGetError, upstoxErrorResponse, type UpstoxGetError } from "@/lib/upstox/api";
 import { fyStartOf, getPnlReportRows } from "@/lib/upstox/pnlReport";
 import { reportRowsToTrades } from "@/lib/upstox/reportTrades";
@@ -30,7 +31,7 @@ export async function GET() {
     return NextResponse.json({ error: "token_expired" }, { status: 401 });
   }
 
-  const thisYear = fyStartOf(new Date().toISOString().slice(0, 10));
+  const thisYear = fyStartOf(istDateString(Date.now()));
   const years = Array.from({ length: YEARS_BACK + 1 }, (_, i) => thisYear - YEARS_BACK + i);
 
   // A segment-year that can't be read fails the whole answer: a report with a year missing would read as the whole of it.

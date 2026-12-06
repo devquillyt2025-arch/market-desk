@@ -78,3 +78,13 @@ describe("Sync Upstox for an index future", () => {
     assert.deepEqual(item.kind === "update" ? item.changes : [], ["expiry"]);
   });
 });
+
+it("matches commodity futures to their own expiry even when other months traded at the same prices", () => {
+  const december: UpstoxClosedTrade = { ...FUTURE_TRADE, key: "dec", instrument: "NATURALGAS", expiry: "2026-12-28" };
+  const january: UpstoxClosedTrade = { ...december, key: "jan", expiry: "2027-01-25" };
+  const journal = journalFuture({ id: "january", instrument: "NATURALGAS", expiry_date: january.expiry, remarks: "January trade" });
+  const { items, missing } = planTradeImport([journal], { ...REPORT, trades: [december, january] }, "2026-11-20");
+
+  assert.deepEqual(items, [{ kind: "new", trade: december }, { kind: "same", trade: january, entry: journal }]);
+  assert.deepEqual(missing, []);
+});

@@ -1,0 +1,171 @@
+.dialog {
+  --banner: #121126;
+  --banner-ink: #f6f5ff;
+  --banner-muted: #dad6f1;
+  --banner-line: rgb(193 182 255 / 30%);
+  --padding: clamp(0.875rem, 3vw, 1.5rem);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--card);
+}
+
+.dialog > :global(.modal-handle) {
+  background: var(--banner);
+}
+
+.dialog > :global(.modal-handle) > span {
+  background: #9e94cc;
+}
+
+.header {
+  position: sticky;
+  z-index: 1;
+  top: 19px;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: clamp(0.5rem, 2vw, 0.875rem);
+  padding: clamp(0.75rem, 2.7vw, 1.375rem) var(--padding);
+  overflow: hidden;
+  border-bottom: 1px solid var(--banner-line);
+  color: var(--banner-ink);
+  background: radial-gradient(ellipse at 74% 5%, #262349, var(--banner) 75%);
+}
+
+.header[data-natural-gas]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 27%;
+  background: url("/natural-gas-flame.webp") 77% 54% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 58%);
+  opacity: 0.62;
+  content: "";
+  pointer-events: none;
+}
+
+.icon {
+  display: grid;
+  width: clamp(2.25rem, 6vw, 2.75rem);
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--banner-line);
+  border-radius: 0.875rem;
+  color: #e2dbff;
+  background: #24203e;
+}
+
+.icon:has(> span) {
+  border: 0;
+  background: none;
+}
+
+.title {
+  font-size: clamp(1.125rem, 3.2vw, 1.5rem);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
+  margin-top: 0.25rem;
+  color: var(--banner-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.close {
+  display: grid;
+  width: 2.75rem;
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--banner-line);
+  border-radius: 0.75rem;
+  color: var(--banner-ink);
+  background: #1b1832;
+  cursor: pointer;
+  transition: background-color 140ms, border-color 140ms;
+}
+
+.close:hover {
+  border-color: #a99ae6;
+  background: #302952;
+}
+
+.close:focus-visible {
+  outline: 2px solid #c5baff;
+  outline-offset: 2px;
+}
+
+.body {
+  min-width: 0;
+  padding: var(--padding);
+}
+
+.well {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--background) 64%, var(--card));
+}
+
+.figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--background) 64%, var(--card));
+}
+
+.figure {
+  display: grid;
+  min-width: 0;
+  align-content: space-between;
+  gap: 0.3rem;
+  padding: clamp(0.45rem, 2vw, 0.875rem);
+}
+
+.figure + .figure {
+  border-inline-start: 1px solid var(--border);
+}
+
+.figure[data-featured] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+
+.figureLabel {
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+
+.figureValue {
+  font-size: clamp(0.9375rem, 3.8vw, 1.375rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .dialog {
+    max-width: 32rem;
+    border-radius: 1.25rem;
+  }
+
+  .wide {
+    max-width: 40rem;
+  }
+
+  .header {
+    top: 0;
+  }
+}

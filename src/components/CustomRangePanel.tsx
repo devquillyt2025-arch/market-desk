@@ -1,93 +1,113 @@
 "use client";
 
-/**
- * From / To dates for a "Custom" range, floating under the control that asked
- * for it. It's a popover rather than fields in the header row because the
- * header can't afford the width: inserting two date pickers there pushed the
- * toolbar sideways on wide screens and wrapped it onto an extra row on narrow
- * ones, shaking everything beneath. Absolutely positioned, it takes no part
- * in layout at all — the parent just needs a `relative` box to anchor it to.
- *
- * It closes on Done, Escape, or a click anywhere else. The calendars it opens
- * are portaled to <body> (see DatePicker), so a click inside one is told apart
- * by its `data-picker-popup` marker instead of by containment.
- */
+import { useRef, useState, type KeyboardEvent } from "react";
 
-import { motion } from "framer-motion";
-import { useEffect, useRef } from "react";
+import { fullReportDate } from "@/app/reports/ReportCharts";
+import styles from "@/app/reports/reports.module.css";
+import { ChevronDownIcon, XIcon } from "@/components/icons";
+import Modal from "@/components/Modal";
+import type { CustomRange } from "@/lib/calculateReports";
+import { addDays } from "@/lib/calculateStrategy";
 
-import DatePicker from "@/components/DatePicker";
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const directions: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
-const labelClass = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
+const dateAt = (date: string) => new Date(`${date}T00:00:00Z`);
 
-type CustomRangePanelProps = {
-  from: string;
-  to: string;
-  onFromChange: (value: string) => void;
-  onToChange: (value: string) => void;
-  onClose: () => void;
-};
+function startOfMonth(date: string, offset = 0): string {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10);
+}
 
-export default function CustomRangePanel({ from, to, onFromChange, onToChange, onClose }: CustomRangePanelProps) {
-  const panelRef = useRef<HTMLDivElement>(null);
+export default function CustomRangePanel({ initial, today, onApply, onCancel }: {
+  initial: CustomRange; today: string; onApply: (range: CustomRange) => void; onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [editing, setEditing] = useState<keyof CustomRange>("from");
+  const [activeDay, setActiveDay] = useState(initial.from || today);
+  const days = useRef(new Map<string, HTMLButtonElement>());
+  const start = startOfMonth(activeDay);
+  const firstWeekday = dateAt(start).getUTCDay();
+  const lastDay = addDays(startOfMonth(start, 1), -1);
+  const daysInMonth = Number(lastDay.slice(-2));
+  const slots = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+  const ready = draft.from !== "" && draft.to !== "" && draft.from <= draft.to && draft.to <= today;
 
-  useEffect(() => {
-    function handlePointerDown(e: MouseEvent) {
-      const target = e.target as Element;
-      // A tap on the phone calendar sheet counts as inside, and so does one on its dimmed backdrop or grab handle (which carry no marker).
-      if (panelRef.current?.contains(target) || target.closest?.("[data-picker-popup], .modal-overlay")) return;
-      onClose();
+  function edit(field: keyof CustomRange) {
+    setEditing(field);
+    if (draft[field]) setActiveDay(draft[field]);
+  }
+
+  function selectDate(day: string) {
+    setActiveDay(day);
+    if (editing === "from" || (draft.from !== "" && day < draft.from)) {
+      setDraft({ from: day, to: draft.to >= day && editing === "from" ? draft.to : "" });
+      setEditing("to");
+      return;
     }
-    function handleKeyDown(e: KeyboardEvent) {
-      // With a calendar open, Escape belongs to the calendar (it closes itself) — only a second press closes this.
-      if (e.key === "Escape" && !document.querySelector("[data-picker-popup]")) onClose();
-    }
-    // Capture phase on purpose: choosing "Custom" again from the range dropdown
-    // fires that option's own handler (which reopens this panel) before a
-    // bubbling listener here would run, and this would then close it straight
-    // after. Running first, the reopen wins.
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onClose]);
+    setDraft({ ...draft, to: day });
+    setEditing("from");
+  }
+
+  function moveDay(event: KeyboardEvent<HTMLButtonElement>, date: string) {
+    const offset = directions[event.key];
+    if (offset === undefined) return;
+    event.preventDefault();
+    const next = addDays(date, offset);
+    if (next > today) return;
+    setActiveDay(next);
+    requestAnimationFrame(() => days.current.get(next)?.focus({ preventScroll: true }));
+  }
 
   return (
-    <motion.div
-      ref={panelRef}
-      role="group"
-      aria-label="Custom date range"
-      initial={{ opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4, transition: { duration: 0.1 } }}
-      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-      className="absolute right-0 top-full z-30 mt-2 flex w-max max-w-[calc(100vw-2rem)] flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3 shadow-lg"
-    >
-      <div className="flex flex-col gap-1">
-        <label htmlFor="reports-range-from" className={labelClass}>
-          From
-        </label>
-        <div className="w-36">
-          <DatePicker id="reports-range-from" value={from} onChange={onFromChange} clearable />
+    <Modal onClose={onCancel} ariaLabelledBy="report-date-range-title" className={`${styles.reportModal} ${styles.rangeModal}`}>
+      <form onSubmit={event => { event.preventDefault(); if (ready) onApply(draft); }}>
+        <header className={styles.modalHead}>
+          <h2 id="report-date-range-title">Custom date range</h2>
+          <button type="button" className={styles.calendarButton} onClick={onCancel} aria-label="Close date range"><XIcon className="size-4" /></button>
+        </header>
+        <div className={styles.rangeBody}>
+          <div className={styles.rangeFields} role="group" aria-label="Date range endpoints">
+            {(["from", "to"] as const).map(field => (
+              <button type="button" key={field} aria-pressed={editing === field} onClick={() => edit(field)}>
+                <span>{field === "from" ? "Start date" : "End date"}</span>
+                <strong>{draft[field] ? fullReportDate(draft[field]) : "Select a date"}</strong>
+              </button>
+            ))}
+          </div>
+          <div className={styles.calendarNav}>
+            <button type="button" className={styles.calendarButton} onClick={() => setActiveDay(startOfMonth(start, -1))} aria-label="Previous month">
+              <ChevronDownIcon className="size-4 rotate-90" />
+            </button>
+            <strong aria-live="polite">{monthLabel.format(dateAt(start))}</strong>
+            <button type="button" className={styles.calendarButton} onClick={() => setActiveDay(startOfMonth(start, 1))} disabled={startOfMonth(start, 1) > today}
+              aria-label="Next month"><ChevronDownIcon className="size-4 -rotate-90" /></button>
+          </div>
+          <div className={styles.rangeWeek} aria-hidden="true">{weekdays.map(day => <span key={day}>{day}</span>)}</div>
+          <div className={styles.rangeDates} role="group" aria-label="Calendar dates">
+            {Array.from({ length: slots }, (_, index) => {
+              const number = index - firstWeekday + 1;
+              if (number < 1 || number > daysInMonth) return <span key={index} aria-hidden="true" />;
+              const day = `${start.slice(0, 7)}-${String(number).padStart(2, "0")}`;
+              const endpoint = day === draft.from || day === draft.to;
+              return <button type="button" key={day} ref={node => {
+                if (node) days.current.set(day, node);
+                else days.current.delete(day);
+              }} className={styles.rangeDay} disabled={day > today}
+                aria-label={fullReportDate(day)} aria-current={day === today ? "date" : undefined}
+                aria-pressed={endpoint} data-in-range={ready && day > draft.from && day < draft.to ? true : undefined}
+                tabIndex={day === activeDay ? 0 : -1} onClick={() => selectDate(day)} onKeyDown={event => moveDay(event, day)}>
+                {number}
+              </button>;
+            })}
+          </div>
         </div>
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor="reports-range-to" className={labelClass}>
-          To
-        </label>
-        <div className="w-36">
-          <DatePicker id="reports-range-to" value={to} onChange={onToChange} clearable />
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={onClose}
-        className="rounded-lg bg-accent-solid px-4 py-1.5 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90 active:scale-95"
-      >
-        Done
-      </button>
-    </motion.div>
+        <footer className={styles.rangeFooter}>
+          <button type="button" className={styles.plainButton} onClick={onCancel}>Cancel</button>
+          <button type="submit" className={styles.rangeApply} disabled={!ready}>Apply dates</button>
+        </footer>
+      </form>
+    </Modal>
   );
 }

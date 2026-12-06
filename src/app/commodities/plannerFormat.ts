@@ -6,6 +6,18 @@ export const tfLabel = (tf: number) => (tf === 60 ? "1h" : tf === 240 ? "4h" : `
 export const tfWords = (tf: number) => (tf === 60 ? "1-hour" : tf === 240 ? "4-hour" : `${tf}-minute`);
 /** "₹306.30" - a price to the paisa. */
 export const price = (n: number) => `₹${formatLevel(n)}`;
+
+/** Descending price-axis labels on ₹0.05 boundaries, with wider gaps when the price range grows. */
+export function priceAxisTicks(low: number, high: number): number[] {
+  const ticksPerRupee = 20;
+  const padding = Math.max((high - low) * ticksPerRupee * 0.09, 1);
+  const min = Math.floor(low * ticksPerRupee - padding);
+  const max = Math.ceil(high * ticksPerRupee + padding);
+  const step = Math.ceil((max - min) / 4);
+  const intervals = Math.ceil((max - min) / step);
+  return Array.from({ length: intervals + 1 }, (_, index) => (min + (intervals - index) * step) / ticksPerRupee);
+}
+
 /** A rupee amount per lot, whole rupees, Indian grouping. */
 export const inr = (n: number) => formatINR(n);
 export const signedInr = (n: number) => `${n > 0 ? "+" : n < 0 ? "-" : ""}${formatINR(Math.abs(n))}`;

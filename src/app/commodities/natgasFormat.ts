@@ -4,7 +4,7 @@ import { formatINR, formatLevel } from "@/lib/format";
 import { ageText } from "@/lib/natgasDesk";
 
 export const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "-" : "");
-/** "₹339.80" - an MCX price. Declared once and stable, as AnimatedNumber needs. */
+/** "₹339.80" - an MCX price. */
 export const rupees = (n: number) => `₹${formatLevel(n)}`;
 export const signedRupees = (n: number) => `${sign(n)}₹${formatLevel(Math.abs(n))}`;
 /** "$4.262" - a NYMEX price, to the three decimals it trades in. */

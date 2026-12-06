@@ -1,12 +1,11 @@
 "use client";
 
-import { XIcon } from "@/components/icons";
-import Modal from "@/components/Modal";
-import { commodityTone } from "@/lib/commodityBoard";
 import { commodityName, commodityUnit } from "@/lib/mcxCommodities";
 import type { CommodityInstrument } from "@/lib/types";
 import { moveDirection, type WatchQuote } from "@/lib/watchlist";
 
+import DeskDialog from "./DeskDialog";
+import styles from "./deskDialog.module.css";
 import { ChangePill, CommodityDetails, DayRange, GlyphTile, MoveText, PriceFigure } from "./parts";
 import Sparkline from "./Sparkline";
 import { usePriceFlash } from "./usePriceFlash";
@@ -28,76 +27,55 @@ type Props = {
  * A bottom sheet on a phone, a centred card on a wider screen (the shared Modal).
  */
 export default function CommodityDetailModal({ symbol, quote, spark, live, onClose }: Props) {
-  const titleId = `commodity-${symbol}-title`;
   const direction = moveDirection(quote.changePct);
   const flash = usePriceFlash(quote.price, live);
-  const tone = commodityTone(symbol);
   const unit = commodityUnit(symbol);
 
   return (
-    <Modal onClose={onClose} ariaLabelledBy={titleId} className="flex sm:max-w-md flex-col">
-      <div className="relative overflow-hidden border-b border-border px-5 py-4">
-        {/* The metal's halo, as on its card. */}
-        <span aria-hidden="true" className="pointer-events-none absolute -left-10 -top-14 size-44 rounded-full opacity-[0.16] blur-3xl" style={{ background: tone.glow }} />
-        <div className="relative flex items-center gap-3">
-          <GlyphTile symbol={symbol} />
-          <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="truncate text-lg font-semibold leading-tight tracking-tight">
-              {commodityName(symbol)}
-            </h2>
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="font-mono">{symbol}</span>
-              {quote.contract && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{quote.contract.label}</span>
-                </>
-              )}
-            </p>
+    <DeskDialog
+      title={commodityName(symbol)}
+      icon={<GlyphTile symbol={symbol} size="sm" />}
+      detail={quote.contract?.label ?? symbol}
+      naturalGas={symbol === "NATURALGAS" || symbol === "NATGASMINI"}
+      onClose={onClose}
+    >
+      <div className="space-y-4">
+        <div className={`${styles.well} p-3 sm:p-4`}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0">
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Last traded price</p>
+              <PriceFigure price={quote.price} flash={flash} className="text-3xl leading-none tracking-tight sm:text-4xl" />
+              <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                {quote.change !== null ? (
+                  <>
+                    <MoveText quote={quote} />
+                    <span>today</span>
+                  </>
+                ) : (
+                  <span>Move shows once it has traded</span>
+                )}
+                {unit && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{unit}</span>
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-2">
+              <ChangePill quote={quote} />
+              <Sparkline prices={spark} direction={direction} className="h-10 w-20 sm:w-28" />
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <XIcon className="size-4" />
-          </button>
+          <div className="mt-4 border-t border-border pt-3">
+            <DayRange quote={quote} />
+          </div>
         </div>
+        <section className={`${styles.well} p-3 sm:p-4`}>
+          <h3 className="mb-3 text-sm font-semibold">Contract specifications</h3>
+          <CommodityDetails symbol={symbol} quote={quote} />
+        </section>
       </div>
-
-      <div className="px-5 pt-5">
-        <div className="flex items-end justify-between gap-3">
-          <div className="min-w-0">
-            <PriceFigure price={quote.price} flash={flash} className="text-[32px] leading-none tracking-tight" />
-            <p className="mt-2.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-              {quote.change !== null ? (
-                <>
-                  <MoveText quote={quote} />
-                  <span>today</span>
-                </>
-              ) : (
-                <span>Move shows once it has traded</span>
-              )}
-              {unit && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{unit}</span>
-                </>
-              )}
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-2">
-            <ChangePill quote={quote} />
-            <Sparkline prices={spark} direction={direction} className="h-12 w-28" />
-          </div>
-        </div>
-        <div className="pt-5">
-          <DayRange quote={quote} />
-        </div>
-      </div>
-
-      <CommodityDetails symbol={symbol} quote={quote} className="mt-5 border-t border-border px-5 pb-5 pt-4" />
-    </Modal>
+    </DeskDialog>
   );
 }

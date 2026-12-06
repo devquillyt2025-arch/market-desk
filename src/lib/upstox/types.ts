@@ -223,6 +223,8 @@ export type UpstoxPosition = {
   overnightQuantity: number;
   /** Average price of the open quantity — null once flat. */
   averagePrice: number | null;
+  /** The price came from Upstox's MCX net position averages. Older answers omit this flag. */
+  averagePriceFromBroker?: boolean;
   /** Everything bought / sold in this position, carried-in quantity included — what Upstox's own positions screen averages. */
   buyQuantity: number;
   buyValue: number;
@@ -284,7 +286,7 @@ export type UpstoxPnlReportSuccess = {
   from: string;
   to: string;
   trades: UpstoxClosedTrade[];
-  /** Round trips in anything other than the three indices and MCX crude oil / gold / natural gas, left out — with their names for the summary. */
+  /** Unreadable rows and round trips for unsupported instruments, with their names for the summary. */
   otherCount: number;
   otherNames: string[];
   /**
@@ -315,8 +317,7 @@ export const UPSTOX_PNL_SEGMENT_LABELS: Record<UpstoxPnlSegment, string> = {
 };
 
 /**
- * The segments whose trades the journal records - index options and futures, and MCX crude oil / gold / natural gas. Trade Entries'
- * sync reads the report of each; equity trades have no place in a derivatives journal.
+ * The two reports Trade Entries syncs for index and MCX options and futures.
  */
 export const JOURNAL_PNL_SEGMENTS = ["FO", "COM"] as const satisfies readonly UpstoxPnlSegment[];
 

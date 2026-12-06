@@ -1,8 +1,8 @@
 /**
- * The app's pages, in one place (no icons, so it is plain logic): a desktop's top bar shows the first five and a phone's tab bar the
+ * The app's pages, in one place (no icons, so it is plain logic): a desktop's top bar shows the first six and a phone's tab bar the
  * first four, and both put the rest under "More". This is the *default* list and order - navPrefs.ts lets each device hide pages and
- * reorder them. The first five are the tabs checked most often through the day (Dashboard, Commodities, Live Portfolio, Watchlist,
- * Heatmap); Important Links and the workflow tabs follow (Brokerage, Paper Trade, Analysis, Trade Entries, Reports, Payment), then
+ * reorder them. Dashboard, Commodities, Selling Strategy, Live Portfolio, Watchlist, and Heatmap start on the desktop bar.
+ * Important Links and the other workflow tabs follow (Brokerage, Paper Trade, Analysis, Trade Entries, Reports, Payment), then
  * the reference utilities Notes and Logs. "More" sets them out in groups (NAV_GROUPS).
  */
 
@@ -16,6 +16,7 @@ export type NavPage = {
 export const NAV_PAGES: readonly NavPage[] = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/commodities", label: "Commodities" },
+  { href: "/strategies", label: "Selling Strategy", short: "Strategies" },
   { href: "/portfolio", label: "Live Portfolio", short: "Portfolio" },
   { href: "/watchlist", label: "Watchlist" },
   { href: "/heatmap", label: "Heatmap" },
@@ -40,6 +41,7 @@ export type NavGroup = (typeof NAV_GROUPS)[number];
 const GROUP_OF: Readonly<Record<string, NavGroup>> = {
   "/dashboard": "Markets",
   "/commodities": "Markets",
+  "/strategies": "Trade",
   "/portfolio": "Markets",
   "/watchlist": "Markets",
   "/heatmap": "Markets",
@@ -64,7 +66,7 @@ export function navPage(href: string): NavPage | undefined {
 }
 
 /** How many pages a desktop's top bar holds, besides "More". */
-export const TOP_BAR_SLOTS = 5;
+export const TOP_BAR_SLOTS = 6;
 
 /** How many pages the phone's tab bar holds, besides "More". */
 export const TAB_BAR_SLOTS = 4;

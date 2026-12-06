@@ -1,192 +1,135 @@
 "use client";
 
-/**
- * The nine timeframes at a glance, as one strip of cards - read from Heikin Ashi bars in one strip and from plain candles in another. Each card is also the button that points the signal, plan and chart at that
- * timeframe, and shows what its latest completed bar says: the signal if the bar just flipped, always the bar's colour and how many bars ago
- * it last flipped (0 when this is the flip), and the ATR (a Candles card with a signal also gets the stop and target at 1:2). The card itself is tinted green
- * or red with its bar (the word and an arrow say it too, so colour is never alone); the chosen one gets an accent ring. Nothing here
- * ranks the timeframes. One row when there is room for nine cards (about 880px of strip, measured on the strip itself, not the screen), otherwise three by three.
- */
-
-import type { ReactNode } from "react";
-
-import { ClockIcon } from "@/components/icons";
+import { ChevronDownIcon } from "@/components/icons";
 import { formatLevel } from "@/lib/format";
 import { DEFAULT_ATR_MULT, TIMEFRAMES, type Timeframe } from "@/lib/natgasPlanner/config";
 import { makePlan } from "@/lib/natgasPlanner/plan";
 import type { TfOverview } from "@/lib/natgasPlanner/signals";
 
 import { DIRECTION, MoveArrow } from "./direction";
-import { agoText, tfLabel } from "./plannerFormat";
-import { useSecondClock } from "./useSecondClock";
+import { istStampLong, tfLabel } from "./plannerFormat";
 
-/** A label on the left and its figure on the right, so the numbers of the nine cards line up across the strip. */
-function Row({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+const CELL = "whitespace-nowrap px-2.5 py-2 text-right tabular-nums";
+const number = (value: number | null | undefined) => value == null ? "—" : formatLevel(value);
+
+function ReadingTable({ title, readings, selected, entry }: {
+  title: string;
+  readings: readonly TfOverview[];
+  selected: Timeframe;
+  /** A reference price enables the original candle stop and target comparison. */
+  entry?: number | null;
+}) {
+  const plain = entry !== undefined;
   return (
-    <span className="flex items-baseline justify-between gap-x-1 whitespace-nowrap text-[13px] leading-5">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="tabular-nums text-foreground">
-        {children}
-        {hint && <span className="sr-only"> {hint}</span>}
+    <div role="region" aria-label={title} tabIndex={0} className="overflow-x-auto rounded-xl border border-border focus-visible:outline-2 focus-visible:outline-accent">
+      <table className="w-full text-xs">
+        <caption className="px-2.5 py-2 text-left text-sm font-semibold">{title}</caption>
+        <thead className="bg-muted/60 text-muted-foreground">
+          <tr>
+            <th scope="col" className="px-2.5 py-2 text-left font-medium">Timeframe</th>
+            <th scope="col" className="whitespace-nowrap px-2.5 py-2 text-left font-medium">Completed · IST</th>
+            {(plain ? ["Open", "High", "Low", "Close", "ATR", "Bars since flip", "Signal", "Stop", "Target"] : ["ATR", "Bars since flip", "Signal"]).map((label) => (
+              <th key={label} scope="col" className={CELL + " font-medium"}>{label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border/70">
+          {TIMEFRAMES.map((tf) => {
+            const reading = readings.find((item) => item.tf === tf);
+            const plan = entry != null && reading?.direction
+              ? makePlan({ side: reading.direction, entry, atr: reading.atr, atrMult: DEFAULT_ATR_MULT, ratio: 2, riskBudget: 0 })
+              : null;
+            const signal = reading?.direction === "long" ? "Long" : reading?.direction === "short" ? "Short" : "—";
+            const tone = DIRECTION[reading?.green == null ? "flat" : reading.green ? "up" : "down"].text;
+            return (
+              <tr key={tf} className={tf === selected ? "bg-accent/8" : undefined}>
+                <th scope="row" className="px-2.5 py-2 text-left font-mono font-semibold">{tfLabel(tf)}</th>
+                <td className="whitespace-nowrap px-2.5 py-2 text-muted-foreground">{reading?.lastBarEnd == null ? "—" : istStampLong(reading.lastBarEnd)}</td>
+                {plain && (
+                  <>
+                    <td className={CELL}>{number(reading?.lastOpen)}</td>
+                    <td className={CELL}>{number(reading?.lastHigh)}</td>
+                    <td className={CELL}>{number(reading?.lastLow)}</td>
+                    <td className={CELL + " " + tone}>{number(reading?.lastClose)}</td>
+                  </>
+                )}
+                <td className={CELL}>{number(reading?.atr)}</td>
+                <td className={CELL}>{reading?.barsSinceFlip ?? "—"}</td>
+                <td className={CELL + " font-semibold " + tone}>{signal}</td>
+                {plain && (
+                  <>
+                    <td className={CELL}>{number(plan?.stop)}</td>
+                    <td className={CELL}>{number(plan?.target)}</td>
+                  </>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Reading({ label, overview }: { label: string; overview: TfOverview | undefined }) {
+  const green = overview?.green;
+  const direction = green == null ? "flat" : green ? "up" : "down";
+  return (
+    <span className="flex items-center justify-between gap-1">
+      <span className="sr-only text-muted-foreground sm:not-sr-only">{label}</span>
+      <span className={"flex items-center gap-1 font-medium " + DIRECTION[direction].text}>
+        <span className={"grid size-4 place-items-center rounded-sm " + (overview?.fresh ? "bg-current/12 ring-1 ring-inset ring-current sm:bg-transparent sm:ring-0" : "")}>
+          <MoveArrow direction={direction} className="size-2" />
+        </span>
+        <span className="sr-only sm:not-sr-only">{green == null ? "—" : overview?.fresh ? "Flip" : green ? "Up" : "Down"}</span>
+        {green != null && overview?.fresh && <span className="sr-only">{green ? "up" : "down"}</span>}
       </span>
     </span>
   );
 }
 
-function barsAgo(n: number | null): string {
-  return n === null ? "–" : `${n} ${n === 1 ? "bar" : "bars"}`;
-}
-
-/** How a card is painted by its bar's colour - written out in full so Tailwind sees every class. */
-const TINT = {
-  green: { card: "border-profit/50 bg-profit/[0.16] hover:bg-profit/20", value: "text-profit", pill: "bg-profit text-background" },
-  red: { card: "border-danger-fg/50 bg-danger-fg/[0.16] hover:bg-danger-fg/20", value: "text-danger-fg", pill: "bg-danger-fg text-background" },
-  none: { card: "border-border bg-background hover:border-border-strong hover:bg-muted/40", value: "", pill: "" },
-} as const;
-
-function Card({ o, active, entry, candle, onSelect }: { o: TfOverview; active: boolean; entry: number | null; candle: boolean; onSelect: (tf: Timeframe) => void }) {
-  // Only the Candles cards carry a stop and target; the Heikin Ashi cards are the colour, the flip and the ATR.
-  const plan = candle && o.direction && entry ? makePlan({ side: o.direction, entry, atr: o.atr, atrMult: DEFAULT_ATR_MULT, ratio: 2, riskBudget: 0 }) : null;
-  const colour = o.green === null ? null : o.green ? "green" : "red";
-  const tint = TINT[colour ?? "none"];
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={() => onSelect(o.tf)}
-      className={`flex min-h-11 flex-1 flex-col gap-2 rounded-xl border p-3 text-left @min-[55rem]:p-2.5 @6xl:p-3 transition-[background-color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${tint.card} ${
-        active ? "shadow-md ring-2 ring-accent" : ""
-      }`}
-    >
-      <span className="flex items-center justify-between gap-2">
-        <span className="text-base font-semibold tabular-nums">{tfLabel(o.tf)}</span>
-        {colour === null ? (
-          <span aria-hidden="true" className="size-2.5 rounded-full border border-dashed border-border-strong" />
-        ) : (
-          <span aria-hidden="true" className={tint.value}>
-            <MoveArrow direction={colour === "green" ? "up" : "down"} className="size-3" />
-          </span>
-        )}
-      </span>
-
-      {o.direction ? (
-        <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${tint.pill || `ring-1 ring-inset ${DIRECTION[o.direction === "long" ? "up" : "down"].pill}`}`}>
-          <MoveArrow direction={o.direction === "long" ? "up" : "down"} />
-          {o.direction === "long" ? "Long" : "Short"}
-          <span className="sr-only"> signal, fresh</span>
-        </span>
-      ) : (
-        <span className="text-[13px] leading-6 text-muted-foreground">No signal</span>
-      )}
-
-      {candle && o.lastOpen !== null && o.lastHigh !== null && o.lastLow !== null && o.lastClose !== null && (
-        <span className="flex flex-col border-b border-current/10 pb-2">
-          <Row label="O" hint="open">
-            {formatLevel(o.lastOpen)}
-          </Row>
-          <Row label="H" hint="high">
-            {formatLevel(o.lastHigh)}
-          </Row>
-          <Row label="L" hint="low">
-            {formatLevel(o.lastLow)}
-          </Row>
-          <Row label="C" hint="close">
-            {formatLevel(o.lastClose)}
-          </Row>
-        </span>
-      )}
-
-      <span className="mt-auto flex flex-col">
-        {plan && (
-          <>
-            <Row label="SL" hint="stop">
-              {formatLevel(plan.stop)}
-            </Row>
-            <Row label="T" hint="target">
-              {formatLevel(plan.target)}
-            </Row>
-          </>
-        )}
-        <Row label="Bar">
-          <span className={`font-medium ${tint.value}`}>{colour ?? "–"}</span>
-        </Row>
-        <Row label="Flip" hint="since the last flip">
-          {barsAgo(o.barsSinceFlip)}
-        </Row>
-        <Row label="ATR">{o.atr === null ? "–" : o.atr.toFixed(2)}</Row>
-      </span>
-    </button>
-  );
-}
-
-/**
- * Under each card: how long ago its latest completed candle closed, counting on every second and starting again when the next one closes -
- * on a 5-minute card that is 0 sec to 5 min, on a 1-minute card never more than a minute. (A new candle reaches the page with the next
- * refresh, so after its bin has really ended this can read a few seconds past the timeframe until then.)
- */
-function SinceClose({ now, end }: { now: number; end: number | null }) {
-  if (now === 0 || end === null) return <p aria-hidden="true" className="min-h-5" />;
-  const text = agoText(now - end);
-  return (
-    <p className="flex min-h-5 items-center justify-center gap-1 whitespace-nowrap text-[13px] tabular-nums text-muted-foreground" title="When the latest completed candle closed">
-      <ClockIcon className="size-3 shrink-0" />
-      <span className="sr-only">Latest candle closed </span>
-      {text}
-    </p>
-  );
-}
-
-/** When the cards above were worked out, counting up second by second - so a feed that has stalled shows as it does. */
-function Updated({ at, now }: { at: number | null; now: number }) {
-  if (at === null || now === 0) return null;
-  return <p className="mt-2.5 text-[13px] tabular-nums text-muted-foreground">Updated {agoText(now - at)}</p>;
-}
-
-export function TimeframeStrip({
-  title,
-  legend,
-  timeframes,
-  selected,
-  onSelect,
-  entry,
-  updatedAt,
-  candle = false,
-  className = "",
-}: {
-  /** What the cards are read from: "Heikin Ashi" or "Candles". */
-  title: string;
-  legend: string;
-  timeframes: readonly TfOverview[];
+export function TimeframeGrid({ heikinAshi, candles, selected, entry, onSelect }: {
+  heikinAshi: readonly TfOverview[];
+  candles: readonly TfOverview[];
   selected: Timeframe;
-  onSelect: (tf: Timeframe) => void;
   entry: number | null;
-  /** When these cards were worked out (ms); the line under them says how long ago. */
-  updatedAt: number | null;
-  /** Show each card's candle - its open, high, low and close - which only the Candles strip does. */
-  candle?: boolean;
-  className?: string;
+  onSelect: (tf: Timeframe) => void;
 }) {
-  const now = useSecondClock();
   return (
-    <div className={`@container ${className}`}>
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">{legend}</p>
+    <section aria-labelledby="plan-timeframes-title" className="min-w-0 rounded-2xl border border-border bg-card p-3 sm:p-5">
+      <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 id="plan-timeframes-title" className="text-base font-semibold tracking-tight">Timeframe signals</h3>
+        <p className="text-xs text-muted-foreground"><span className="sm:hidden">Left Heikin Ashi · Right candles · Box = flip</span><span className="hidden sm:inline">HA = Heikin Ashi · OHLC = Candles</span></p>
       </div>
-      <div role="group" aria-label={`${title} timeframe`} className="grid grid-cols-3 gap-2 @min-[55rem]:grid-cols-9">
-        {TIMEFRAMES.map((tf) => {
-          const o = timeframes.find((t) => t.tf === tf);
-          // A timeframe the server sent nothing for still gets its card, so the nine are always there to pick from.
-          const shown: TfOverview = o ?? { tf, green: null, barsSinceFlip: null, fresh: false, direction: null, atr: null, lastOpen: null, lastHigh: null, lastLow: null, lastClose: null, lastBarEnd: null, lastHa: null };
-          return (
-            <div key={tf} className="flex flex-col gap-1.5">
-              <Card o={shown} active={tf === selected} entry={entry} candle={candle} onSelect={onSelect} />
-              <SinceClose now={now} end={shown.lastBarEnd} />
-            </div>
-          );
-        })}
+      <div role="group" aria-label="Select a chart timeframe" className="grid grid-cols-5 gap-1.5 sm:gap-2 xl:grid-cols-9">
+        {TIMEFRAMES.map((tf) => (
+          <button
+            key={tf}
+            type="button"
+            aria-pressed={selected === tf}
+            onClick={() => onSelect(tf)}
+            className={"min-h-11 min-w-0 cursor-pointer rounded-lg border px-1 py-1.5 text-center transition-colors motion-reduce:transition-none sm:rounded-xl sm:px-3 sm:py-2 sm:text-left " +
+              (selected === tf ? "border-accent bg-accent/10 ring-1 ring-inset ring-accent/30" : "border-border bg-background/55 hover:border-accent/60 hover:bg-muted/60")}
+          >
+            <span className="block font-mono text-sm font-semibold tabular-nums">{tfLabel(tf)}</span>
+            <span className="mt-0.5 flex justify-center gap-1 text-xs sm:mt-1.5 sm:block sm:space-y-0.5">
+              <Reading label="HA" overview={heikinAshi.find((entry) => entry.tf === tf)} />
+              <Reading label="OHLC" overview={candles.find((entry) => entry.tf === tf)} />
+            </span>
+          </button>
+        ))}
       </div>
-      <Updated at={updatedAt} now={now} />
-    </div>
+      <details className="group mt-3 border-t border-border pt-1">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold hover:text-accent [&::-webkit-details-marker]:hidden">
+          Compare timeframe details
+          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="space-y-3 pt-1">
+          {candles.length > 0 && <ReadingTable title="Candles" readings={candles} selected={selected} entry={entry} />}
+          <ReadingTable title="Heikin Ashi" readings={heikinAshi} selected={selected} />
+          {candles.length > 0 && <p className="text-xs text-muted-foreground">Stops and targets show the illustrative 1:2 scenario for fresh candle flips.</p>}
+        </div>
+      </details>
+    </section>
   );
 }

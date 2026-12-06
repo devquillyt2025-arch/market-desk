@@ -1,6 +1,5 @@
 /**
- * Which MCX natural gas future the natural gas tabs are about. Both the Trade plan and the Natural gas tab offer every future still
- * listed, and one saved choice serves both:
+ * Natural Gas and Trade Plan share a saved choice of MCX natural gas future:
  *
  *   "default"  the nearest contract with more than ROLL_DAYS days to run (so Dec-26 while Nov-26 expires tomorrow, and it moves on by itself)
  *   "auto"     the one with the most business in the last completed session, of the first two

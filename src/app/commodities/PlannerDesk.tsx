@@ -1,153 +1,171 @@
 "use client";
 
-/**
- * The Trade plan tab: from live MCX natural gas futures data, which side the nine timeframes lean to, then what each timeframe's Heikin Ashi
- * bars and plain candles say - the signal when the latest bar has just flipped.
- *
- * The contract can be chosen (any future still listed, or the one with the most business); left alone it is the nearest that isn't
- * about to expire. It states a signal and levels, never an instruction, and has no way to place an order. No timeframe or ratio has shown
- * an edge, and the note under the cards says so; the words "best", "buy" and "sell" do not appear. Loaded on demand, like the natural gas desk.
- */
-
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 
+import { AlertCircleIcon, RefreshIcon } from "@/components/icons";
+import { contractMonthLabel } from "@/lib/mcxCommodities";
 import { shownContract } from "@/lib/natgasContract";
-import { THIN_TRADING_PCT, type Timeframe } from "@/lib/natgasPlanner/config";
+import { DEFAULT_ATR_MULT, THIN_TRADING_PCT } from "@/lib/natgasPlanner/config";
+import { makePlan } from "@/lib/natgasPlanner/plan";
+import type { ChartBar, TfOverview } from "@/lib/natgasPlanner/signals";
+import { formatMovePct, moveDirection } from "@/lib/watchlist";
 
 import ContractSelect from "./ContractSelect";
+import { DeskHeader, DeskStatus } from "./DeskHeader";
+import { DIRECTION } from "./direction";
 import NatgasSkeleton from "./NatgasSkeleton";
 import PlannerBias from "./PlannerBias";
-import { TimeframeStrip } from "./PlannerOverview";
+import PlannerChart, { type ChartMode } from "./PlannerChart";
+import { TimeframeGrid } from "./PlannerOverview";
 import SupportResistance from "./SupportResistance";
-import { istClock, istStampLong, pct, price } from "./plannerFormat";
+import { agoText, istStampLong, price, signedInr, tfLabel } from "./plannerFormat";
 import { useNatgasPlanner } from "./useNatgasPlanner";
 import { usePlannerPrefs } from "./usePlannerPrefs";
+import { useSecondClock } from "./useSecondClock";
 
-function Chip({ tone, children }: { tone: "live" | "shut" | "warn"; children: ReactNode }) {
-  const dot = tone === "live" ? "bg-profit" : tone === "warn" ? "bg-warning" : "bg-muted-foreground";
+const NO_BARS: readonly ChartBar[] = [];
+const NO_READINGS: readonly TfOverview[] = [];
+const MODES: readonly { label: string; value: ChartMode }[] = [
+  { label: "Candles", value: "candles" },
+  { label: "Heikin Ashi", value: "heikin-ashi" },
+];
+
+function CandleFeedAge({ asOf }: { asOf: number }) {
+  const now = useSecondClock();
+  return <span className="text-xs tabular-nums text-muted-foreground">Updated {now ? agoText(now - asOf) : "just now"}</span>;
+}
+
+function CandleReading({ label, reading }: { label: string; reading: TfOverview | undefined }) {
+  const state = reading?.green == null ? "—" : reading.green ? "Up" : "Down";
+  const direction = reading?.green == null ? "flat" : reading.green ? "up" : "down";
   return (
-    <span className={`inline-flex min-w-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs ${tone === "warn" ? "border-warning/40 bg-warning/10 text-warning-strong" : "border-border bg-card"}`}>
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dot}`} />
-      {children}
-    </span>
+    <div className="rounded-xl border border-border bg-background/55 px-3 py-2.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+        <strong className={DIRECTION[direction].text}>{reading?.fresh ? state + " flip" : state}</strong>
+        {reading?.barsSinceFlip != null && reading.barsSinceFlip > 0 && (
+          <span className="text-xs text-muted-foreground">{reading.barsSinceFlip} {reading.barsSinceFlip === 1 ? "bar" : "bars"} since flip</span>
+        )}
+      </dd>
+    </div>
   );
 }
 
-/** `slot` is the place beside the tabs the contract, status and price are drawn into (null until the toolbar has it). */
-/**
- * The server's answer carries every timeframe's reading at once, so choosing a timeframe here changes nothing it is asked: it always asks for
- * the same one (which only decides which chart it also sends, and the page draws no chart). A choice is then instant, with no round trip.
- */
-const SERVER_TF: Timeframe = 5;
-
-export default function PlannerDesk({ nowMs, slot }: { nowMs: number; slot: HTMLElement | null }) {
+export default function PlannerDesk({ nowMs }: { nowMs: number }) {
   const [prefs, update] = usePlannerPrefs();
-  const { data, tokenExpired, failing, contractPending } = useNatgasPlanner(SERVER_TF, prefs.contract);
+  const [mode, setMode] = useState<ChartMode>("candles");
+  const { data, tokenExpired, failing, contractPending, refresh } = useNatgasPlanner(prefs.tf, prefs.contract, nowMs !== 0);
 
-  if (nowMs === 0) return <NatgasSkeleton />;
-  if (tokenExpired) {
+  if (nowMs === 0 || !data && !failing && !tokenExpired) return <NatgasSkeleton label="Loading trade plan" />;
+
+  if (tokenExpired || !data) {
     return (
-      <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold tracking-tight">Upstox needs a fresh token</h2>
-        <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          The candles come from Upstox, and its token has lapsed. Paste a new one in{" "}
-          <Link href="/settings" className="font-medium text-accent underline-offset-2 hover:underline">
-            Settings
-          </Link>{" "}
-          and this tab fills in by itself.
-        </p>
-      </section>
-    );
-  }
-  if (!data) {
-    return failing ? (
-      <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-        <h2 className="text-lg font-semibold tracking-tight">Couldn&apos;t load the planner</h2>
-        <p className="mt-2 text-sm text-muted-foreground">Upstox didn&apos;t answer. It will try again in a moment.</p>
-      </section>
-    ) : (
-      <NatgasSkeleton />
-    );
-  }
-
-  // What the dropdown shows: the choice made, or - while it is the default - the contract the default turned out to be.
-  const contractValue = shownContract(prefs.contract, data.contracts, data.contract.key);
-  const refPrice = data.ltp?.price ?? data.lastClose;
-  const live = data.mode === "live" && data.market.open;
-  const change = refPrice !== null && data.prevClose !== null ? refPrice - data.prevClose : null;
-  const thin = data.thinPct !== null && data.thinPct > THIN_TRADING_PCT;
-
-  // Drawn beside the tabs, not here: the contract, the two status chips and the price, on the tabs' own row when there is room.
-  const header = (
-    <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <ContractSelect id="plan-contract" hideLabel contracts={data.contracts} value={contractValue} onChange={(contract) => update({ contract })} hint={`${data.contract.label}: ${data.contract.reason}. The Natural gas tab follows the same choice.`} />
-        <Chip tone={data.market.open ? "live" : "shut"}>
-          <span className="font-semibold">MCX</span>
-          <span className="text-muted-foreground">{data.market.open ? `trading until ${data.market.closes}` : "shut"}</span>
-        </Chip>
-        <Chip tone={live ? "live" : "shut"}>
-          <span className="font-semibold">{live ? "Live" : "Last session"}</span>
-          <span className="text-muted-foreground">{data.lastCandleAt ? (live ? `last candle ${istClock(data.lastCandleAt)}` : istStampLong(data.lastCandleAt)) : "no candles"}</span>
-        </Chip>
-        {thin && (
-          <Chip tone="warn">
-            <span className="font-semibold">Thin trading</span>
-            <span>{Math.round(data.thinPct ?? 0)}% of the last hour had no trades</span>
-          </Chip>
-        )}
-        {failing && (
-          <Chip tone="warn">
-            <span>Couldn&apos;t refresh - showing the last answer</span>
-          </Chip>
-        )}
+      <div className="space-y-4">
+        <DeskHeader kind="plan" detail={<span>MCX Natural Gas futures</span>} />
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6" role="status">
+          <h3 className="text-lg font-semibold">{tokenExpired ? "Upstox needs a fresh token" : "Couldn’t load the candles"}</h3>
+          {tokenExpired ? (
+            <p className="mt-2 text-sm text-muted-foreground">Update the <Link href="/settings" className="font-semibold text-accent underline underline-offset-2">Upstox token in Settings</Link> to restore the planner.</p>
+          ) : (
+            <button type="button" onClick={refresh} className="mt-2 min-h-11 cursor-pointer rounded-lg px-2 text-sm font-semibold text-accent hover:bg-accent/10">Try again</button>
+          )}
+        </section>
       </div>
-      <p className="flex items-baseline gap-x-3 whitespace-nowrap">
-        <span className="text-2xl font-semibold tabular-nums tracking-tight">{refPrice !== null ? price(refPrice) : "–"}</span>
-        {change !== null && refPrice !== null && (
-          <span className="text-sm tabular-nums text-muted-foreground" title="Change on the previous session">
-            {change >= 0 ? "+" : "-"}
-            {price(Math.abs(change))} ({change >= 0 ? "+" : ""}
-            {pct((change / data.prevClose!) * 100)})<span className="sr-only"> on the previous session</span>
-          </span>
-        )}
-      </p>
-    </div>
-  );
+    );
+  }
+
+  const expiryLabel = contractMonthLabel(data.contract.expiry);
+  const live = data.market.open && data.mode === "live";
+  const refPrice = data.ltp?.price ?? data.lastClose;
+  const changePct = refPrice !== null && data.prevClose !== null && data.prevClose > 0 ? ((refPrice - data.prevClose) / data.prevClose) * 100 : null;
+  const thin = data.thinPct !== null && data.thinPct > THIN_TRADING_PCT;
+  const candles = data.candleTimeframes ?? NO_READINGS;
+  const heikin = data.timeframes.find((row) => row.tf === prefs.tf);
+  const candle = candles.find((row) => row.tf === prefs.tf);
+  const showChart = data.selected.tf === prefs.tf;
+  const emptyMessage = showChart ? "No candles for this timeframe" : failing ? "Couldn’t load this timeframe" : "Loading candles…";
+  const reading = mode === "candles" ? candle : heikin;
+  const atr = reading?.atr ?? null;
+  const plan = candle?.direction && refPrice !== null ? makePlan({ side: candle.direction, entry: refPrice, atr: candle.atr, atrMult: DEFAULT_ATR_MULT, ratio: 2, riskBudget: 0 }) : null;
 
   return (
-    <div className="space-y-3">
-      <h2 className="sr-only">Natural gas signals</h2>
+    <div className="space-y-4 sm:space-y-5">
+      <DeskHeader
+        kind="plan"
+        detail={
+          <>
+            <span>MCX Natural Gas · {expiryLabel}</span>
+            <DeskStatus tone={live ? "live" : "quiet"}>{live ? "Live session" : "Last session"}</DeskStatus>
+            <CandleFeedAge asOf={data.asOf} />
+          </>
+        }
+        controls={
+          <ContractSelect id="plan-contract" contracts={data.contracts} value={shownContract(prefs.contract, data.contracts, data.contract.key)} onChange={(contract) => update({ contract })} hint={data.contract.reason} />
+        }
+      />
 
-      {slot && createPortal(header, slot)}
+      {(contractPending || failing || thin) && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning-strong">
+          <AlertCircleIcon className="size-4 shrink-0" />
+          {contractPending ? <span>Loading the selected contract. Showing {expiryLabel} data.</span>
+            : failing ? <span>Couldn’t refresh. Showing the last available readings.</span>
+            : <span>Thin trading · {Math.round(data.thinPct ?? 0)}% of the last hour had no trades</span>}
+          {failing && <button type="button" onClick={refresh} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md px-2 font-semibold hover:bg-warning/10"><RefreshIcon className="size-4" /> Retry</button>}
+        </div>
+      )}
 
-      <div className={`space-y-3 transition-opacity ${contractPending ? "pointer-events-none opacity-50" : ""}`} aria-busy={contractPending}>
-        {/* The answer first: which side the cards below lean to. It needs both readings, so it waits for an answer that has them. */}
-        {data.candleTimeframes && <PlannerBias heikinAshi={data.timeframes} candles={data.candleTimeframes} marketOpen={data.market.open} />}
+      <TimeframeGrid heikinAshi={data.timeframes} candles={candles} selected={prefs.tf} entry={refPrice} onSelect={(tf) => update({ tf })} />
 
-        <section aria-label="Timeframes" className="rounded-2xl border border-border bg-card p-3.5 sm:p-4">
-          <TimeframeStrip title="Heikin Ashi" legend="Latest completed bar: its colour, bars since it last flipped, and ATR" timeframes={data.timeframes} selected={prefs.tf} onSelect={(tf) => update({ tf })} entry={refPrice} updatedAt={data.asOf} />
-          {/* The same timeframes read from plain candles. (Absent from an older server's answer, so the strip waits for it.) */}
-          {data.candleTimeframes && (
-            <TimeframeStrip
-              title="Candles"
-              legend="Latest completed candle: open, high, low, close. Green when it closes above its open"
-              timeframes={data.candleTimeframes}
-              selected={prefs.tf}
-              onSelect={(tf) => update({ tf })}
-              entry={refPrice}
-              updatedAt={data.asOf}
-              candle
-              className="mt-4 border-t border-border/60 pt-4"
-            />
+      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]" aria-busy={contractPending}>
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <section aria-labelledby="plan-chart-title" className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
+              <div>
+                <h3 id="plan-chart-title" className="text-lg font-semibold tracking-tight">MCX price chart <span className="ml-1 rounded-md bg-accent/10 px-1.5 py-0.5 font-mono text-xs text-accent">{tfLabel(prefs.tf)}</span></h3>
+                <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <p className="text-3xl leading-none font-semibold tracking-[-0.055em] tabular-nums">{refPrice === null ? "—" : price(refPrice)}</p>
+                  {changePct !== null && <span className={"font-mono text-xs font-semibold " + DIRECTION[moveDirection(changePct)].text}>{formatMovePct(changePct)} <span className="font-sans font-normal text-muted-foreground">vs prev. close</span></span>}
+                </div>
+              </div>
+              <div role="group" aria-label="Chart style" className="inline-flex gap-1 rounded-xl border border-border bg-background p-0.5">
+                {MODES.map(({ label, value }) => (
+                  <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={"min-h-11 cursor-pointer rounded-lg px-2.5 text-xs font-semibold transition-colors motion-reduce:transition-none sm:px-3 " + (mode === value ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>{label}</button>
+                ))}
+              </div>
+            </div>
+            <PlannerChart key={data.contract.key + "-" + prefs.tf} chart={showChart ? data.selected.chart : NO_BARS} mode={mode} emptyMessage={emptyMessage} />
+            <div className="mt-4 border-t border-border pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h4 className="text-sm font-semibold">Latest completed {tfLabel(prefs.tf)} bar</h4>
+                <p className="text-xs text-muted-foreground">{reading?.lastBarEnd != null ? istStampLong(reading.lastBarEnd) + " IST · " : ""}ATR(14) <strong className="text-foreground">{atr === null ? "—" : price(atr)}</strong></p>
+              </div>
+              <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                <CandleReading label="Candles" reading={candle} />
+                <CandleReading label="Heikin Ashi" reading={heikin} />
+              </dl>
+            </div>
+          </section>
+
+          {plan && (
+            <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5" aria-labelledby="flip-scenario">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h3 id="flip-scenario" className="text-base font-semibold tracking-tight">Fresh candle flip · 1:2 scenario</h3>
+                <span className="text-xs text-muted-foreground">Illustrative · Per lot after costs</span>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                {([["Entry", price(plan.entry)], ["Stop", price(plan.stop)], ["Target", price(plan.target)], ["Risk / reward", signedInr(-plan.netRisk) + " / " + signedInr(plan.netReward)]] as const).map(([label, value]) => (
+                  <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{value}</dd></div>
+                ))}
+              </dl>
+            </section>
           )}
-          <p className="mt-3 text-[13px] text-muted-foreground">No timeframe or ratio has shown a proven edge. Costs are about ₹330 a lot per round trip.</p>
-        </section>
+        </div>
 
-        {/* For the timeframe chosen here or on a card above (the ringed one). */}
-        <SupportResistance tf={prefs.tf} onSelect={(tf) => update({ tf })} overview={data.timeframes.find((t) => t.tf === prefs.tf) ?? null} price={refPrice} />
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <PlannerBias heikinAshi={data.timeframes} candles={candles} />
+          <SupportResistance tf={prefs.tf} overview={heikin ?? null} price={refPrice} />
+        </div>
       </div>
     </div>
   );

@@ -382,7 +382,6 @@ export default function WatchlistView() {
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }} className="flex flex-col gap-6">
       <WatchlistHero
         tab={tab}
-        count={items ? items.length : null}
         readOnly={storageMissing}
         editMode={editMode}
         onToggleEdit={() => setEditMode((prev) => !prev)}

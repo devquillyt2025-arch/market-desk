@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { CommodityStorageMissingError } from "@/lib/commodityStorage";
-import { localIsoDate } from "@/lib/localDate";
+import { istDateString } from "@/lib/calculateStrategy";
 import { syncLivePortfolioWithUpstox } from "@/lib/livePortfolioEntriesStore";
 import { fetchPositions } from "@/lib/upstox/client";
 import { isUpstoxPositionsError, type UpstoxPosition } from "@/lib/upstox/types";
@@ -31,7 +31,7 @@ export type UpstoxPositionsState = {
   syncNow: () => Promise<void>;
 };
 
-export function useUpstoxPositions(pollMs = DEFAULT_POLL_MS): UpstoxPositionsState {
+export function useUpstoxPositions(pollMs = DEFAULT_POLL_MS, enabled = true): UpstoxPositionsState {
   const [positions, setPositions] = useState<UpstoxPosition[] | null>(null);
   const [otherCount, setOtherCount] = useState(0);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
@@ -45,11 +45,11 @@ export function useUpstoxPositions(pollMs = DEFAULT_POLL_MS): UpstoxPositionsSta
   const syncOnceRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
+    let inFlight: Promise<void> | null = null;
 
-    async function syncOnce(force = false) {
-      if (tokenExpiredRef.current && !force) return;
-
+    async function sync() {
       const result = await fetchPositions();
       if (cancelled) return;
       if (isUpstoxPositionsError(result)) {
@@ -64,25 +64,36 @@ export function useUpstoxPositions(pollMs = DEFAULT_POLL_MS): UpstoxPositionsSta
       setOffline(false);
 
       const now = Date.now();
+      let saveError: string | null = null;
       try {
-        await syncLivePortfolioWithUpstox(result.positions, localIsoDate(0, new Date(now)));
-        setError(null);
+        await syncLivePortfolioWithUpstox(result.positions, istDateString(now));
       } catch (e) {
-        setError(e instanceof CommodityStorageMissingError ? e.message : "couldn't save the synced positions.");
+        saveError = e instanceof CommodityStorageMissingError ? e.message : "Couldn't save the synced positions.";
       }
+      if (cancelled) return;
+      setError(saveError);
       setPositions(result.positions);
       setOtherCount(result.otherCount);
-      setSyncedAt(now);
+      if (saveError === null) setSyncedAt(now);
+    }
+
+    async function syncOnce(force = false) {
+      if (cancelled || (!force && (tokenExpiredRef.current || document.hidden))) return;
+      inFlight ??= sync().finally(() => { inFlight = null; });
+      await inFlight;
     }
 
     syncOnceRef.current = syncOnce;
-    syncOnce();
-    const interval = setInterval(() => syncOnce(), pollMs);
+    const poll = () => void syncOnce();
+    poll();
+    const interval = setInterval(poll, pollMs);
+    document.addEventListener("visibilitychange", poll);
     return () => {
       cancelled = true;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", poll);
     };
-  }, [pollMs]);
+  }, [enabled, pollMs]);
 
   async function syncNow() {
     setManualSyncing(true);

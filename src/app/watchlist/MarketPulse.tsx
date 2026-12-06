@@ -38,13 +38,13 @@ export function MarketPulse({ nseOpen, mcxOpen, breadth, lastPolledAt, stale, re
   const summary = `${breadth.up} up, ${breadth.flat} flat, ${breadth.down} down`;
 
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-x-5 gap-y-3">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <SessionPill name="NSE" open={nseOpen} hours="9:15 am to 3:30 pm" />
         <SessionPill name="MCX" open={mcxOpen} hours="9:00 am to 11:55 pm (11:30 pm in US summer time)" />
       </div>
 
-      <div className="flex min-w-[15rem] flex-1 items-center gap-3">
+      <div className="flex min-w-0 flex-[1_1_15rem] items-center gap-3">
         <div role="img" aria-label={`Today: ${summary}`} className="flex h-2 min-w-16 flex-1 gap-0.5 overflow-hidden rounded-full bg-muted">
           {breadth.total > 0 && (
             <>

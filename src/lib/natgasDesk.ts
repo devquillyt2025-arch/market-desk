@@ -117,19 +117,29 @@ export function oldPriceNote(closedAt: number | null, nowMs: number): string | n
 
 // --- The figures on the desk ---------------------------------------------------------
 
+const OPENING_TICKS_PER_RUPEE = 20;
+
+/** The opening estimate and its gap on the desk's ₹0.05 price grid. */
+export function openingGapOnGrid(estimate: number, mcxClose: number): { expectedOpen: number; changeRupees: number; movePct: number } {
+  const expectedOpen = Math.round(estimate * OPENING_TICKS_PER_RUPEE) / OPENING_TICKS_PER_RUPEE;
+  const changeRupees = expectedOpen - mcxClose;
+  return { expectedOpen, changeRupees, movePct: (changeRupees / mcxClose) * 100 };
+}
+
 export type DeskFigures = {
   mcxClose: number;
   /** When MCX last traded; null when Upstox did not say. */
   mcxClosedAt: number | null;
-  /** NYMEX when MCX last traded. */
+  /** Close of the last available NYMEX candle at or before MCX's last trade. */
   nymexAtClose: number;
+  nymexAtCloseAsOf: number;
   /** NYMEX now: the feed's price, or the one typed in. */
   nymexNow: number;
   /** When `nymexNow` is from: the feed's own time (it runs ~10 minutes behind), or when the price was typed. */
   nymexAsOf: number;
   nymexLabel: string;
-  /** The feed says NYMEX is shut too, so its price is its last. A typed price is never stale. */
-  nymexShut: boolean;
+  nymexSymbol: string;
+  nymexStale: boolean;
   /** Rupees per dollar and when it was read; null when the feed has no rate (the rupee columns then say so). */
   rate: number | null;
   rateAsOf: number | null;
@@ -140,11 +150,14 @@ export type DeskFigures = {
   premiumPct: number | null;
   /** `nymexNow` is the price typed in, not the feed's. */
   typed: boolean;
+  /** The NYMEX percentage move from the two actual quotes. */
+  nymexMovePct: number;
+  /** The MCX percentage gap implied by the rounded opening estimate. */
   movePct: number;
   expectedOpen: number;
   /** Expected open less MCX's last price, in rupees. */
   changeRupees: number;
-  /** One typical miss, in rupees, and the range it makes around the expected open. */
+  /** Historical typical miss around the model estimate, in rupees. The displayed range rounds outwards. */
   missRupees: number;
   low: number;
   high: number;
@@ -155,32 +168,34 @@ export type DeskFigures = {
 export function deskFigures(item: ExpectedOpenItem, typed: { price: number; at: number } | null, usdInr: UsdInr | null = null): DeskFigures {
   const implied = typed ? impliedOpen(item.mcxClose, item.nymex.atClose, typed.price) : null;
   const useTyped = typed !== null && implied !== null;
-  const movePct = useTyped ? implied.movePct : item.movePct;
-  const expectedOpen = useTyped ? implied.price : item.expectedOpen;
-  const missRupees = (expectedOpen * TYPICAL_MISS_PCT) / 100;
+  const nymexMovePct = useTyped ? implied.movePct : item.movePct;
+  const modelOpen = useTyped ? implied.price : item.expectedOpen;
+  const gap = openingGapOnGrid(modelOpen, item.mcxClose);
+  const missRupees = (modelOpen * TYPICAL_MISS_PCT) / 100;
   const rate = usdInr && usdInr.rate > 0 ? usdInr.rate : null;
   const nymexNow = useTyped ? typed.price : item.nymex.now;
   return {
     mcxClose: item.mcxClose,
     mcxClosedAt: item.mcxClosedAt,
     nymexAtClose: item.nymex.atClose,
+    nymexAtCloseAsOf: item.nymex.atCloseAsOf,
     nymexNow,
     nymexAsOf: useTyped ? typed.at : item.nymex.asOf,
     nymexLabel: item.nymex.label,
-    nymexShut: !useTyped && item.nymex.stale,
+    nymexSymbol: item.nymex.symbol,
+    nymexStale: !useTyped && item.nymex.stale,
     rate,
     rateAsOf: rate === null || !usdInr ? null : usdInr.asOf,
     nymexAtCloseInr: rate === null ? null : item.nymex.atClose * rate,
     nymexNowInr: rate === null ? null : nymexNow * rate,
     premiumPct: rate === null ? null : (item.mcxClose / (item.nymex.atClose * rate) - 1) * 100,
     typed: useTyped,
-    movePct,
-    expectedOpen,
-    changeRupees: expectedOpen - item.mcxClose,
+    nymexMovePct,
+    ...gap,
     missRupees,
-    low: expectedOpen - missRupees,
-    high: expectedOpen + missRupees,
-    signal: gapSignal(movePct),
+    low: Math.floor((modelOpen - missRupees) * OPENING_TICKS_PER_RUPEE) / OPENING_TICKS_PER_RUPEE,
+    high: Math.ceil((modelOpen + missRupees) * OPENING_TICKS_PER_RUPEE) / OPENING_TICKS_PER_RUPEE,
+    signal: gapSignal(gap.movePct),
   };
 }
 
@@ -328,6 +343,7 @@ export type PositionAtOpen = {
   label: string;
   side: "buy" | "sell";
   lots: number;
+  entryPrice: number;
   isFuture: boolean;
   /** Unrealized P&L now (gross, as the Live Portfolio shows it). */
   pnlNow: number;
@@ -400,6 +416,7 @@ export function positionsAtOpen(rows: readonly PortfolioRow[], movePct: number, 
       label: describeEntryContract(entry),
       side: entry.side,
       lots: entry.lots,
+      entryPrice: row.entryPrice,
       isFuture: isFutureEntry(entry),
       pnlNow: row.livePnl,
       change,

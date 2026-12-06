@@ -80,6 +80,40 @@ describe("the expected-open feed", () => {
     assert.equal(gas.contract.expiry, "2026-11-24");
   });
 
+  it("refreshes the close reference when the remaining NYMEX candles arrive", async () => {
+    // Replay the Dec 2 MCX close using the observed Jan 27 NYMEX prices. The daily quote can be
+    // ahead of the minute-candle response, so the first candle returned is only provisional.
+    const lastTradeMs = at("2026-12-02T23:54:59+05:30");
+    let now = at("2026-12-03T00:06:00+05:30");
+    const latest = { now: 3.489, asOf: at("2026-12-02T23:56:00+05:30") };
+    const behind = fakeYahoo({ "NGF27.NYM": { ...latest, atClose: 3.492 } }, { candlesUpTo: "2026-12-02T23:50:00+05:30" });
+    const caughtUp = fakeYahoo({ "NGF27.NYM": { ...latest, atClose: 3.488 } });
+    const d = deps({
+      now: () => now,
+      getFutures: async () => new Map([["NATURALGAS", { ...FUTURES.get("NATURALGAS")!, expiry: "2026-12-28" }]]),
+      getQuotes: async () => new Map([["MCX_FO|1", { price: 326.4, lastTradeMs }]]),
+    });
+
+    await getExpectedOpen("token", { ...d, fetchImpl: behind.fetchImpl });
+    now += EXPECTED_OPEN_TTL_MS + 1;
+    const result = await getExpectedOpen("token", { ...d, fetchImpl: caughtUp.fetchImpl });
+    assert.ok(!("error" in result));
+    const [gas] = result.items;
+    assert.ok(isExpectedOpenItem(gas));
+    assert.equal(gas.nymex.atCloseAsOf, at("2026-12-02T23:54:00+05:30"));
+    assert.ok(Math.abs(gas.expectedOpen - 326.4 * (3.489 / 3.488)) < 1e-9);
+  });
+
+  it("waits when the latest NYMEX quote still predates MCX's last trade", async () => {
+    const yahoo = fakeYahoo({
+      ...PRICES,
+      "NGZ26.NYM": { ...PRICES["NGZ26.NYM"], asOf: FRI_CLOSE - 2 * 60_000 },
+    });
+    const result = await getExpectedOpen("token", deps({ now: () => FRI_CLOSE + 8 * 60_000, fetchImpl: yahoo.fetchImpl }));
+    assert.ok(!("error" in result));
+    assert.deepEqual(result.items[0], { market: "NATURALGAS", reason: "waiting_for_post_close_price" });
+  });
+
   it("uses the next NYMEX month when the paired crude contract has expired but the next month is trading", async () => {
     const now = at("2026-11-23T08:00:00+05:30");
     const yahoo = fakeYahoo({
@@ -108,28 +142,37 @@ describe("the expected-open feed", () => {
   });
 
   it("withholds the estimate when the last prior-session NYMEX candle is too old for MCX's holiday close", async () => {
-    const now = at("2026-11-27T06:49:00+05:30");
+    let now = at("2026-11-27T06:49:00+05:30");
     const lastNymexCandle = at("2026-11-26T04:58:00Z");
     const yahoo = fakeYahoo(
       { "NGF27.NYM": { atClose: 3.68, now: 3.72, asOf: now - 60_000 } },
       { candlesUpTo: "2026-11-26T04:57:00Z" },
     );
     const naturalGas = new Map([["NATURALGAS", { ...FUTURES.get("NATURALGAS")!, expiry: "2026-12-24" }]]);
-    const result = await getExpectedOpen(
-      "token",
-      deps({
-        fetchImpl: yahoo.fetchImpl,
-        now: () => now,
-        getFutures: async () => naturalGas,
-        getQuotes: async () => new Map([["MCX_FO|1", { price: 325, lastTradeMs: at("2026-11-26T23:54:50+05:30") }]]),
-      }),
-    );
+    const d = deps({
+      fetchImpl: yahoo.fetchImpl,
+      now: () => now,
+      getFutures: async () => naturalGas,
+      getQuotes: async () => new Map([["MCX_FO|1", { price: 325, lastTradeMs: at("2026-11-26T23:54:50+05:30") }]]),
+    });
+    const result = await getExpectedOpen("token", d);
 
     assert.ok(!("error" in result));
     const gas = result.items.find((item) => item.market === "NATURALGAS");
     assert.ok(gas && !isExpectedOpenItem(gas));
     assert.equal(gas.reason, "stale_close_price");
     assert.ok(lastNymexCandle < at("2026-11-26T23:54:50+05:30") - 15 * 60_000);
+    assert.equal(yahoo.windows(), 2);
+
+    now += EXPECTED_OPEN_TTL_MS + 1;
+    const polled = await getExpectedOpen("token", d);
+    assert.ok(!("error" in polled));
+    assert.deepEqual(polled.items, result.items);
+    assert.equal(yahoo.windows(), 2);
+
+    now += 5 * 60_000;
+    await getExpectedOpen("token", d);
+    assert.equal(yahoo.windows(), 4);
   });
 
   it("carries the rupee rate with its time, asked once for both markets", async () => {
@@ -327,6 +370,21 @@ describe("a chosen natural gas future", () => {
     assert.equal(result.natgas?.contract.reason, "chosen by you");
     assert.deepEqual(result.natgas?.contracts.map((c) => c.key), [NOV_F.key, DEC_F.key, JAN_F.key]);
     assert.ok(yahoo.urls.every((u) => !/NGZ26/.test(u)), "the front month's NYMEX contract is not needed");
+  });
+
+  it("keeps the chosen future's NYMEX month when its quote is stale and the following month has a fresh quote", async () => {
+    const yahoo = fakeYahoo({
+      ...CHOICE_PRICES,
+      "NGF27.NYM": { ...CHOICE_PRICES["NGF27.NYM"], asOf: FRI_CLOSE + 3 * 60_000 },
+      "NGG27.NYM": { atClose: 3.7, now: 3.9 },
+    });
+    const result = await getExpectedOpen("token", choiceDeps({ fetchImpl: yahoo.fetchImpl }), DEC_F.key);
+    assert.ok(!("error" in result));
+    const [gas] = result.items;
+    assert.ok(isExpectedOpenItem(gas));
+    assert.equal(gas.nymex.symbol, "NGF27.NYM");
+    assert.equal(gas.nymex.stale, true);
+    assert.ok(yahoo.urls.every((u) => !u.includes("NGG27")));
   });
 
   it("opens on the default - the nearest future with days to run - for 'default'", async () => {
