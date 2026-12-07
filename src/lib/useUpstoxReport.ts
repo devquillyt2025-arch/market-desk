@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * Loads Upstox's P&L report for Reports - every row of the last three financial years, as trades. Not live: the report is
- * built overnight, so it is read when the page opens and again on a refresh by hand, not polled.
+ * Loads filed trades from the Reports start date on page open and manual refresh.
  *
  * The last good copy is kept on this device (see reportCache.ts), shown at once while the fresh one loads and kept on screen
  * through a failure - an expired token, being offline - with `error` saying why it is old, rather than the page going blank.
@@ -10,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { REPORT_START_DATE } from "@/lib/reportDates";
 import { fetchPnlCharges, fetchPnlTrades } from "@/lib/upstox/client";
 import { parseStoredReport, REPORT_CACHE_KEY } from "@/lib/upstox/reportCache";
 import type { UpstoxSessionReport } from "@/lib/upstox/sessionReport";
@@ -20,6 +20,12 @@ import {
   type UpstoxReportTrade,
   type UpstoxSummaryScope,
 } from "@/lib/upstox/types";
+
+const REPORTS_CACHE_KEY = `${REPORT_CACHE_KEY}:${REPORT_START_DATE}`;
+
+function tradesSinceStart(trades: UpstoxReportTrade[]) {
+  return trades.filter(trade => trade.closing_date >= REPORT_START_DATE);
+}
 
 export type UpstoxReportState = {
   /** Null until there is anything to show: no saved copy and the first load hasn't finished. */
@@ -45,17 +51,19 @@ export function useUpstoxReport(): UpstoxReportState {
 
   const load = useCallback(async () => {
     const request = ++requestRef.current;
-    const result = await fetchPnlTrades();
+    const result = await fetchPnlTrades("reports");
     if (request !== requestRef.current) return;
     setLoading(false);
     if (isUpstoxPnlTradesError(result)) {
       // Nothing on screen yet: fall back to what this device last saw. Only on failure, so a normal load never flashes an old copy.
       if (tradesRef.current === null) {
         try {
-          const saved = parseStoredReport(localStorage.getItem(REPORT_CACHE_KEY));
+          const saved = parseStoredReport(localStorage.getItem(REPORTS_CACHE_KEY))
+            ?? parseStoredReport(localStorage.getItem(REPORT_CACHE_KEY));
           if (saved) {
-            tradesRef.current = saved.trades;
-            setTrades(saved.trades);
+            const trades = tradesSinceStart(saved.trades);
+            tradesRef.current = trades;
+            setTrades(trades);
             setFetchedAt(saved.fetchedAt);
           }
         } catch {
@@ -65,12 +73,13 @@ export function useUpstoxReport(): UpstoxReportState {
       setError(result.error);
       return;
     }
-    tradesRef.current = result.trades;
-    setTrades(result.trades);
+    const trades = tradesSinceStart(result.trades);
+    tradesRef.current = trades;
+    setTrades(trades);
     setFetchedAt(result.fetchedAt);
     setError(null);
     try {
-      localStorage.setItem(REPORT_CACHE_KEY, JSON.stringify({ fetchedAt: result.fetchedAt, trades: result.trades }));
+      localStorage.setItem(REPORTS_CACHE_KEY, JSON.stringify({ fetchedAt: result.fetchedAt, trades }));
     } catch {
       // Storage may be full; the report just won't survive a reload without Upstox.
     }

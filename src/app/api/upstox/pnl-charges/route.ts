@@ -2,7 +2,7 @@
  * Server-side proxy for the charges Upstox shows beside its trade summary - brokerage, taxes, exchange fees - over a date
  * range, for Reports' Net P&L. Same reasoning as option-chain/route.ts for living here.
  *
- * Query params: `segment` (FO, COM for MCX, EQ, or ALL for F&O and MCX added together; defaulting to ALL), and `from` and
+ * Query params: `segment` (FO, COM for MCX, EQ, ALL, or a pair: DERIVATIVES, FO_EQ, COM_EQ), and `from` and
  * `to` (yyyy-mm-dd, inclusive), matched against the date each trade closed. Upstox only answers one financial year per
  * call, so a range across 31 March is fetched as one piece per year and added up. The trades themselves, and the P&L,
  * are /api/upstox/pnl-trades.
@@ -14,7 +14,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isUpstoxGetError, upstoxErrorResponse } from "@/lib/upstox/api";
-import { addCharges, fyStartOf, getPnlCharges, ZERO_CHARGES, type DateRange } from "@/lib/upstox/pnlReport";
+import { addCharges, fyStartOf, getPnlCharges, splitPnlRange, ZERO_CHARGES } from "@/lib/upstox/pnlReport";
 import { getUpstoxAccessToken } from "@/lib/upstox/token";
 import {
   segmentsOfScope,
@@ -29,7 +29,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 function isScope(value: string): value is UpstoxSummaryScope {
   return (UPSTOX_SUMMARY_SCOPES as readonly string[]).includes(value);
 }
-/** Enough for "All" (three years) with room to spare, without letting a typo'd year 1900 fan out into a hundred calls. */
+/** Limit the number of broker requests an invalid date range can trigger. */
 const MAX_YEARS = 5;
 
 export async function GET(request: NextRequest) {
@@ -62,13 +62,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "token_expired" }, { status: 401 });
   }
 
-  const pieces: { fyStart: number; range: DateRange }[] = [];
-  for (let fy = firstYear; fy <= lastYear; fy++) {
-    pieces.push({
-      fyStart: fy,
-      range: { from: fy === firstYear ? from : `${fy}-04-01`, to: fy === lastYear ? to : `${fy + 1}-03-31` },
-    });
-  }
+  const pieces = splitPnlRange({ from, to });
 
   // Every segment and year is its own call; one failing fails the answer - half the charges would read as all of them.
   const results = await Promise.all(segmentsOfScope(scope).flatMap((segment) => pieces.map(({ fyStart, range }) => getPnlCharges(token, { segment, fyStart, range }))));

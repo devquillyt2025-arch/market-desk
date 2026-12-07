@@ -228,10 +228,11 @@ export async function fetchPnlReport(fy: number): Promise<UpstoxPnlReportResult>
   }
 }
 
-/** Every row of Upstox's P&L report for the last three financial years, as trades - what Reports is built from. */
-export async function fetchPnlTrades(): Promise<UpstoxPnlTradesResult> {
+/** Filed trades for Reports or for the Dashboard's wider history. */
+export async function fetchPnlTrades(view?: "reports"): Promise<UpstoxPnlTradesResult> {
   try {
-    const res = await fetch("/api/upstox/pnl-trades", { cache: "no-store" });
+    const url = view === "reports" ? "/api/upstox/pnl-trades?view=reports" : "/api/upstox/pnl-trades";
+    const res = await fetch(url, { cache: "no-store" });
     const body = await res.json();
     if (!res.ok || typeof body?.error === "string") return { error: body?.error ?? `Request failed with status ${res.status}` };
     if (!Array.isArray(body?.trades)) return { error: "P&L report response was missing the expected data." };

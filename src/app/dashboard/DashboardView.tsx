@@ -95,7 +95,7 @@ export default function DashboardView() {
 
   const span = useMemo(() => briefWindow(), []);
   const today = useMemo(() => localIsoDate(), []);
-  const charges = usePnlCharges("ALL", span.from, span.to, report.trades !== null);
+  const charges = usePnlCharges("DERIVATIVES", span.from, span.to, report.trades !== null);
   const chargesIn = charges.charges !== null;
 
   // --- Now ----------------------------------------------------------------------------

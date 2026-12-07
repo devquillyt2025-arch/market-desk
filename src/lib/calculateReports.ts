@@ -8,6 +8,7 @@
 import { calculateBrokerage, derivativeSegmentFor, type BrokerageSegment } from "@/lib/calculateBrokerage";
 import { round2 } from "@/lib/calculateTrade";
 import { localIsoDate } from "@/lib/localDate";
+import { REPORT_START_DATE, clampReportStart } from "@/lib/reportDates";
 import { describeEntryContract } from "@/lib/tradeEntriesStore";
 import {
   DEFAULT_LOT_SIZES,
@@ -124,15 +125,12 @@ export function filterEntriesByRange<T extends ReportTrade>(entries: T[], range:
 }
 
 /**
- * The dates Upstox is asked for (its charges) for a range - the same window the trades are cut to, up to today at the
- * latest. With no start of its own ("All", an open custom start) it begins at the financial year two before this
- * one: as far back as the P&L report is read (see /api/upstox/pnl-trades).
+ * The inclusive Reports window for filed trades and charges, bounded by the account's start date and today.
  */
 export function reportWindow(range: DateRange, custom: CustomRange | undefined, now: Date = new Date()): { from: string; to: string } {
   const today = localIsoDate(0, now);
   const bounds = rangeBounds(range, custom, now);
-  const fyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  return { from: bounds.from ?? `${fyStart - 2}-04-01`, to: bounds.to && bounds.to < today ? bounds.to : today };
+  return { from: clampReportStart(bounds.from ?? REPORT_START_DATE), to: bounds.to && bounds.to < today ? bounds.to : today };
 }
 
 export const CUMULATIVE_RANGES = ["7d", "15d", "30d", "90d", "all"] as const;
@@ -353,11 +351,7 @@ export type AccountGrowthPoint = {
 };
 
 /**
- * How the account has grown from funding + trading, not filtered by the
- * page's own date-range selector (like the calendar heatmap below) — a
- * "since 30D ago" view would otherwise start from whatever the balance
- * happened to be at the edge of that window instead of the real starting
- * capital, which would misrepresent growth rather than show it.
+ * Account balances from all funding and trading activity. Calculate the running balances before applying a chart window.
  *
  * Trade P&L lands on its closing_date, same as the calendar heatmap — the
  * account's equity only actually moves once a position is realized, not
@@ -397,6 +391,23 @@ export function computeAccountGrowthSeries(entries: ReportTrade[], payments: Pay
     pnl = round2(pnl + ev.pnlDelta);
     return { date: ev.date, capital, equity: round2(capital + pnl) };
   });
+}
+
+/** Trim a chronological series to an inclusive window, keeping daily closes and carrying balances to each boundary. */
+export function accountGrowthInRange(points: readonly AccountGrowthPoint[], { from, to }: CustomRange): AccountGrowthPoint[] {
+  if (!points.length || from > to) return [];
+
+  const previous = points.findLast(point => point.date < from);
+  const opening = { date: from, capital: previous?.capital ?? 0, equity: previous?.equity ?? 0 };
+  const days = new Map([[from, opening]]);
+  for (const point of points) {
+    if (point.date >= from && point.date <= to) days.set(point.date, point);
+  }
+
+  const balances = [...days.values()];
+  const closing = balances[balances.length - 1];
+  if (closing.date < to) balances.push({ ...closing, date: to });
+  return balances;
 }
 
 export type CategoryPnl = {

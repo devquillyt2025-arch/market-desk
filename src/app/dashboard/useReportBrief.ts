@@ -1,8 +1,6 @@
 /**
- * Upstox's P&L report for the dashboard's reports card. Reports itself reads it afresh every time it opens; the dashboard is the page
- * this one opens on, so it would ask Upstox for three financial years of trades on every visit. It reads the copy Reports keeps on this
- * device (see reportCache.ts) when that is under half an hour old, and asks only when it is older or missing - saving what it gets
- * under the same key, so Reports benefits too. A failure keeps the old copy on screen, with `error` saying why it is old.
+ * The Dashboard reads its saved copy of Upstox's P&L report when it is under half an hour old.
+ * A failed fetch keeps the old copy on screen and reports the error.
  */
 
 import { useCallback, useEffect, useState } from "react";

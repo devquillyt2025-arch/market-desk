@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  accountGrowthInRange,
   buildReportCsv,
   computePnlByDayOfWeek,
   computePnlByInstrument,
@@ -111,16 +112,54 @@ describe("the window Upstox's charges are asked for", () => {
     assert.deepEqual(reportWindow("custom", { from: "2026-11-01", to: "2026-11-10" }, TODAY), { from: "2026-11-01", to: "2026-11-10" });
   });
 
-  it("reaches back to the financial year two before this one for 'All' or an open custom start, as far as the report is read", () => {
-    assert.deepEqual(reportWindow("all", undefined, TODAY), { from: "2024-04-01", to: "2026-11-20" });
-    assert.deepEqual(reportWindow("custom", { from: "", to: "" }, TODAY), { from: "2024-04-01", to: "2026-11-20" });
-    // Before April the financial year is still the one that began last year.
-    assert.equal(reportWindow("all", undefined, clock("2027-02-10")).from, "2024-04-01");
-    assert.equal(reportWindow("all", undefined, clock("2027-04-10")).from, "2025-04-01");
+  it("starts All and open-ended custom ranges at September 1, 2026, across financial years", () => {
+    assert.deepEqual(reportWindow("all", undefined, TODAY), { from: "2026-09-01", to: "2026-11-20" });
+    assert.deepEqual(reportWindow("custom", { from: "", to: "" }, TODAY), { from: "2026-09-01", to: "2026-11-20" });
+    assert.equal(reportWindow("all", undefined, clock("2027-04-10")).from, "2026-09-01");
+  });
+
+  it("clamps a preset or custom start to September 1 and leaves an entirely earlier window empty", () => {
+    assert.deepEqual(reportWindow("90d", undefined, TODAY), { from: "2026-09-01", to: "2026-11-20" });
+    assert.deepEqual(reportWindow("custom", { from: "2026-08-20", to: "2026-09-01" }, TODAY), { from: "2026-09-01", to: "2026-09-01" });
+    const beforeStart = reportWindow("custom", { from: "2026-08-20", to: "2026-08-31" }, TODAY);
+    assert.ok(beforeStart.from > beforeStart.to);
   });
 
   it("never runs a custom end past today", () => {
     assert.equal(reportWindow("custom", { from: "2026-11-01", to: "2026-12-31" }, TODAY).to, "2026-11-20");
+  });
+});
+
+describe("the Account Growth date range", () => {
+  const history = [
+    { date: "2026-09-09", capital: 10000, equity: 10000 },
+    { date: "2026-10-12", capital: 10000, equity: 10300 },
+    { date: "2026-11-10", capital: 11000, equity: 11300 },
+    { date: "2026-11-10", capital: 11000, equity: 11500 },
+    { date: "2026-11-20", capital: 11000, equity: 11800 },
+  ];
+
+  it("carries the last balance into the range and keeps each day's final balance through the end date", () => {
+    assert.deepEqual(accountGrowthInRange(history, { from: "2026-11-01", to: "2026-11-15" }), [
+      { date: "2026-11-01", capital: 10000, equity: 10300 },
+      { date: "2026-11-10", capital: 11000, equity: 11500 },
+      { date: "2026-11-15", capital: 11000, equity: 11500 },
+    ]);
+  });
+
+  it("uses actual closes on both endpoints, including one-day windows", () => {
+    assert.deepEqual(accountGrowthInRange(history, { from: "2026-11-10", to: "2026-11-10" }), [history[3]]);
+    assert.deepEqual(accountGrowthInRange(history, { from: "2026-11-10", to: "2026-11-20" }), [history[3], history[4]]);
+  });
+
+  it("shows an opening balance before the first activity and carries the last balance through a quiet window", () => {
+    assert.deepEqual(accountGrowthInRange(history, { from: "2026-09-01", to: "2026-09-08" }), [
+      { date: "2026-09-01", capital: 0, equity: 0 }, { date: "2026-09-08", capital: 0, equity: 0 },
+    ]);
+    assert.deepEqual(accountGrowthInRange(history, { from: "2026-12-01", to: "2026-12-08" }), [
+      { ...history[4], date: "2026-12-01" }, { ...history[4], date: "2026-12-08" },
+    ]);
+    assert.deepEqual(accountGrowthInRange([], { from: "2026-09-01", to: "2026-12-08" }), []);
   });
 });
 

@@ -1,26 +1,27 @@
 /**
- * Server-side proxy for Upstox's trade-wise P&L report, for Reports: every row of the last three financial years, in every
- * segment (F&O, MCX, equity), read as a trade. Reports is built from this, so it follows Upstox's own report - the same
- * rows it counts, every underlying it lists - not the Trade Entries journal. Same reasoning as option-chain/route.ts for
- * living here.
- *
- * Three years is as far back as Trade Entries' Upstox sync goes, and covers the calendar and account-growth views, which
- * look at the whole history; the time frame the page is on is cut from this in the browser. Upstox builds the report
- * overnight, so a trade closed today shows up from tomorrow. How a row becomes a trade is in lib/upstox/reportTrades.ts.
+ * Upstox's trade-wise P&L across F&O, MCX and equity. `view=reports` requests trades since the Reports start date.
+ * The Dashboard reads the current and previous two financial years. Upstox files closes on the next reporting day.
  */
 
 import { NextResponse } from "next/server";
 
 import { istDateString } from "@/lib/calculateStrategy";
+import { REPORT_START_DATE } from "@/lib/reportDates";
 import { isUpstoxGetError, upstoxErrorResponse, type UpstoxGetError } from "@/lib/upstox/api";
-import { fyStartOf, getPnlReportRows } from "@/lib/upstox/pnlReport";
+import { fyStartOf, getPnlReportRows, splitPnlRange } from "@/lib/upstox/pnlReport";
 import { reportRowsToTrades } from "@/lib/upstox/reportTrades";
 import { getUpstoxAccessToken } from "@/lib/upstox/token";
 import { UPSTOX_PNL_SEGMENTS, type UpstoxPnlTradesSuccess, type UpstoxReportTrade } from "@/lib/upstox/types";
 
 const YEARS_BACK = 2;
 
-export async function GET() {
+export async function GET(request: Request) {
+  const reportsView = new URL(request.url).searchParams.get("view") === "reports";
+  const today = istDateString(Date.now());
+  const firstYear = fyStartOf(today) - YEARS_BACK;
+  const from = reportsView ? REPORT_START_DATE : `${firstYear}-04-01`;
+  if (from > today) return NextResponse.json({ from, trades: [], fetchedAt: Date.now() } satisfies UpstoxPnlTradesSuccess);
+
   let token: string | null;
   try {
     token = await getUpstoxAccessToken();
@@ -31,14 +32,14 @@ export async function GET() {
     return NextResponse.json({ error: "token_expired" }, { status: 401 });
   }
 
-  const thisYear = fyStartOf(istDateString(Date.now()));
-  const years = Array.from({ length: YEARS_BACK + 1 }, (_, i) => thisYear - YEARS_BACK + i);
+  const windows = reportsView ? splitPnlRange({ from, to: today })
+    : Array.from({ length: YEARS_BACK + 1 }, (_, i) => ({ fyStart: firstYear + i }));
 
   // A segment-year that can't be read fails the whole answer: a report with a year missing would read as the whole of it.
   const reads = await Promise.all(
     UPSTOX_PNL_SEGMENTS.flatMap((segment) =>
-      years.map(async (fyStart): Promise<UpstoxReportTrade[] | UpstoxGetError> => {
-        const result = await getPnlReportRows(token, { segment, fyStart });
+      windows.map(async (window): Promise<UpstoxReportTrade[] | UpstoxGetError> => {
+        const result = await getPnlReportRows(token, { segment, ...window });
         return isUpstoxGetError(result) ? result : reportRowsToTrades(result.rows, segment);
       }),
     ),
@@ -47,10 +48,12 @@ export async function GET() {
   const trades: UpstoxReportTrade[] = [];
   for (const read of reads) {
     if (isUpstoxGetError(read)) return upstoxErrorResponse(read);
-    trades.push(...read);
+    for (const trade of read) {
+      if (!reportsView || (trade.closing_date >= from && trade.closing_date <= today)) trades.push(trade);
+    }
   }
   trades.sort((a, b) => (a.closing_date !== b.closing_date ? (a.closing_date < b.closing_date ? -1 : 1) : a.created_at < b.created_at ? -1 : 1));
 
-  const body: UpstoxPnlTradesSuccess = { from: `${years[0]}-04-01`, trades, fetchedAt: Date.now() };
+  const body: UpstoxPnlTradesSuccess = { from, trades, fetchedAt: Date.now() };
   return NextResponse.json(body);
 }

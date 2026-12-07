@@ -6,9 +6,10 @@
  */
 
 import type { PortfolioRow } from "@/lib/calculatePortfolio";
-import { computeAccountGrowthSeries, computeDailyPnlMap, computeReturnPct, filterEntriesByRange, reportWindow, summarizeTrades, type ReportSummary, type ReportTrade } from "@/lib/calculateReports";
+import { computeAccountGrowthSeries, computeDailyPnlMap, computeReturnPct, filterEntriesByRange, summarizeTrades, type ReportSummary, type ReportTrade } from "@/lib/calculateReports";
 import { addDays, daysBetween, expiryCloseMs, istDateString } from "@/lib/calculateStrategy";
 import { byMoveDescending, type BoardEntry } from "@/lib/commodityBoard";
+import { localIsoDate } from "@/lib/localDate";
 import { describeEntryContract } from "@/lib/tradeEntriesStore";
 import { DEFAULT_LOT_SIZES, mcxSessionCloseIst, usSummerTime, type PaperTradeEntry, type Payment, type TradeEntry } from "@/lib/types";
 import { segmentsOfScope, type HeatmapQuote, type UpstoxReportTrade } from "@/lib/upstox/types";
@@ -177,14 +178,14 @@ export function expiryLadder(entries: readonly Pick<TradeEntry, "instrument" | "
 
 // --- The last 30 days -------------------------------------------------------------------
 
-/** What Reports opens on - every segment, the last 30 days - and the dates its charges are asked for. */
+/** The Dashboard's 30-day window for derivatives trades and their charges. */
 export function briefWindow(now: Date = new Date()): { from: string; to: string } {
-  return reportWindow("30d", undefined, now);
+  return { from: localIsoDate(30, now), to: localIsoDate(0, now) };
 }
 
-/** Reports' own summary of the last 30 days of Upstox's P&L report (all segments); `charges` is Upstox's figure for the same window, or null while it is on its way. */
+/** A summary of the last 30 days of filed F&O and MCX trades, with charges for the same window. */
 export function reportBrief(trades: readonly UpstoxReportTrade[], charges: number | null, now: Date = new Date()): ReportSummary {
-  const segments = segmentsOfScope("ALL");
+  const segments = segmentsOfScope("DERIVATIVES");
   const inScope = trades.filter((t) => segments.includes(t.segment));
   return summarizeTrades(filterEntriesByRange(inScope, "30d", undefined, now), charges ?? 0);
 }

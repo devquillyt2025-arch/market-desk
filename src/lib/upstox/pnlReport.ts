@@ -45,6 +45,16 @@ export function fyStartOf(isoDate: string): number {
   return month >= 4 ? year : year - 1;
 }
 
+/** Split an inclusive date range into the one-financial-year windows Upstox accepts. */
+export function splitPnlRange({ from, to }: DateRange): { fyStart: number; range: DateRange }[] {
+  const first = fyStartOf(from);
+  const last = fyStartOf(to);
+  return Array.from({ length: last - first + 1 }, (_, i) => {
+    const fyStart = first + i;
+    return { fyStart, range: { from: fyStart === first ? from : `${fyStart}-04-01`, to: fyStart === last ? to : `${fyStart + 1}-03-31` } };
+  });
+}
+
 /** 2026 → "2627", the form Upstox wants. */
 export function financialYearCode(fyStart: number): string {
   return `${String(fyStart).slice(2)}${String(fyStart + 1).slice(2)}`;

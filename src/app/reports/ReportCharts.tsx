@@ -1,13 +1,13 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState, type PointerEvent, type ReactNode } from "react";
 import {
   Area, AreaChart, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
-  type TooltipContentProps,
+  DefaultZIndexes, ZIndexLayer, usePlotArea, useXAxisInverseScale, useYAxisScale,
 } from "recharts";
 
 import { LineChartIcon } from "@/components/icons";
-import type { AccountGrowthPoint, CategoryPnl, CumulativePoint } from "@/lib/calculateReports";
+import { accountGrowthInRange, type AccountGrowthPoint, type CategoryPnl, type CumulativePoint, type CustomRange } from "@/lib/calculateReports";
 import { formatINRExact, formatPct } from "@/lib/format";
 
 import styles from "./reports.module.css";
@@ -75,10 +75,64 @@ function reportTicks(start: number, end: number) {
 
 const tick = { fill: "var(--rp-muted)", fontSize: 11 };
 const axis = { stroke: "var(--rp-edge)" };
+const hoverGuide = { stroke: "var(--rp-baseline)", strokeDasharray: "3 4" };
 
-function TrendTooltip({ active, payload, mode }: TooltipContentProps & { mode: ValueMode }) {
-  const point = payload?.[0]?.payload as TrendPoint | undefined;
-  if (!active || !point) return null;
+function ReportChartHover<Point extends { time: number }>({ data, series, renderTooltip }: {
+  data: Point[];
+  series: { key: keyof Point; color: string }[];
+  renderTooltip: (point: Point) => ReactNode;
+}) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const plot = usePlotArea();
+  const timeAt = useXAxisInverseScale();
+  const yScale = useYAxisScale();
+
+  function trackPointer(event: PointerEvent<SVGRectElement>) {
+    if (!event.isPrimary) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (bounds.width > 0) setProgress(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)));
+  }
+
+  const x = plot && progress !== null ? plot.x + progress * plot.width : null;
+  // Allow the last step to be selected when its endpoint is within one pixel of the pointer.
+  const right = plot ? plot.x + plot.width : 0;
+  const time = x === null ? undefined : timeAt?.(right - x <= 1 ? right : x);
+  const point = typeof time === "number" ? data.findLast(entry => entry.time <= time) ?? data[0] : undefined;
+  const percent = (progress ?? 0) * 100;
+
+  return <>
+    <Tooltip active={progress === null ? undefined : false} cursor={hoverGuide}
+      content={({ active, payload }) => {
+        const selected = payload[0]?.payload as Point | undefined;
+        return active && selected ? renderTooltip(selected) : null;
+      }} />
+    {plot && plot.width > 0 && plot.height > 0 && <ZIndexLayer zIndex={DefaultZIndexes.activeDot}>
+      <g aria-hidden="true">
+        {x !== null && point && <g pointerEvents="none">
+          <line x1={x} x2={x} y1={plot.y} y2={plot.y + plot.height} {...hoverGuide} />
+          {data.length > 1 && series.map(({ key, color }) => {
+            const y = yScale?.(point[key]);
+            return y === undefined ? null : <circle key={String(key)} cx={x} cy={y} r={4} fill={color}
+              stroke="var(--rp-surface)" strokeWidth={2} />;
+          })}
+          <foreignObject x={plot.x} y={plot.y + 8} width={plot.width} height={Math.max(0, plot.height - 8)}>
+            <div className={styles.hoverTooltip} style={{ left: `${percent}%`, transform: `translateX(${-percent}%)` }}>
+              {renderTooltip(point)}
+            </div>
+          </foreignObject>
+        </g>}
+        <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent"
+          onPointerEnter={trackPointer} onPointerMove={trackPointer} onPointerLeave={() => setProgress(null)}
+          onPointerCancel={() => setProgress(null)} onPointerUp={event => {
+            if (event.pointerType === "touch") setProgress(null);
+          }}
+          onMouseMove={event => event.stopPropagation()} onTouchMove={event => event.stopPropagation()} />
+      </g>
+    </ZIndexLayer>}
+  </>;
+}
+
+function TrendTooltip({ point, mode }: { point: TrendPoint; mode: ValueMode }) {
   return <div className={styles.tooltip}>
     <span>{fullReportDate(point.date)}</span>
     <strong className={reportTone(point.value)}>{amountValue(point.value, mode)}</strong>
@@ -116,19 +170,18 @@ export function CumulativeChart({ points, from, to, capital, mode }: {
           <YAxis domain={[min, max]} tick={tick} tickCount={5} width={56} tickMargin={7} tickLine={false} axisLine={false}
             tickFormatter={mode === "amount" ? compactRupees : value => `${shortNumber.format(value)}%`} />
           <ReferenceLine y={0} stroke="var(--rp-baseline)" />
-          <Tooltip cursor={{ stroke: "var(--rp-baseline)", strokeDasharray: "3 4" }} content={props => <TrendTooltip {...props} mode={mode} />} />
           <Area dataKey="value" name="Cumulative gross P&L" type="stepAfter" stroke="var(--rp-plot)" strokeWidth={2.4}
             fill={`url(#${fillId})`} isAnimationActive={false} dot={false}
             activeDot={{ r: 4, fill: "var(--rp-plot)", stroke: "var(--rp-surface)", strokeWidth: 2 }} />
+          <ReportChartHover data={data} series={[{ key: "value", color: "var(--rp-plot)" }]}
+            renderTooltip={point => <TrendTooltip point={point} mode={mode} />} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
   );
 }
 
-function GrowthTooltip({ active, payload }: TooltipContentProps) {
-  const point = payload?.[0]?.payload as AccountGrowthPoint | undefined;
-  if (!active || !point) return null;
+function GrowthTooltip({ point }: { point: AccountGrowthPoint }) {
   return <div className={styles.tooltip}>
     <span>{fullReportDate(point.date)}</span>
     <div><span>Capital</span><strong>{formatINRExact(point.capital)}</strong></div>
@@ -136,14 +189,13 @@ function GrowthTooltip({ active, payload }: TooltipContentProps) {
   </div>;
 }
 
-export function GrowthChart({ points }: { points: AccountGrowthPoint[] }) {
+export function GrowthChart({ points, range }: { points: AccountGrowthPoint[]; range: CustomRange }) {
   const fillId = useId();
-  if (!points.length) return <EmptyChart>Add a paid transaction in Payment to start the account growth chart.</EmptyChart>;
-  // The line is a daily close, so retain the last balance after each day's trades and payments.
-  const days = new Map(points.map(p => [p.date, p]));
-  const data = [...days.values()].map(p => ({ ...p, time: reportDay(p.date) }));
-  const left = data[0].time;
-  const right = Math.max(left + DAY, data[data.length - 1].time);
+  const data = accountGrowthInRange(points, range).map(point => ({ ...point, time: reportDay(point.date) }));
+  if (!data.length) return <EmptyChart>Add a paid transaction in Payment to start the account growth chart.</EmptyChart>;
+  const left = reportDay(range.from);
+  const end = reportDay(range.to);
+  const right = Math.max(left + DAY - 1, end);
   const low = data.reduce((min, p) => Math.min(min, p.capital, p.equity), data[0].capital);
   const high = data.reduce((max, p) => Math.max(max, p.capital, p.equity), data[0].capital);
   const padding = Math.max(1, (high - low) * 0.15, Math.abs(high) * 0.004);
@@ -155,15 +207,16 @@ export function GrowthChart({ points }: { points: AccountGrowthPoint[] }) {
           <stop offset="100%" stopColor="var(--rp-plot)" stopOpacity={0.035} />
         </linearGradient></defs>
         <CartesianGrid vertical={false} stroke="var(--rp-edge)" strokeDasharray="3 5" />
-        <XAxis dataKey="time" type="number" domain={[left, right]} {...reportTicks(left, right)}
-          tick={tick} minTickGap={17} tickMargin={10} axisLine={axis} tickLine={false} />
+        <XAxis dataKey="time" type="number" domain={[left, right]} {...reportTicks(left, end)}
+          tick={tick} interval="preserveStartEnd" minTickGap={17} tickMargin={10} axisLine={axis} tickLine={false} />
         <YAxis domain={[low - padding, high + padding]} tickCount={5} tick={tick} tickFormatter={compactRupees}
           width={56} tickMargin={7} axisLine={false} tickLine={false} />
-        <Tooltip cursor={{ stroke: "var(--rp-baseline)", strokeDasharray: "3 4" }} content={GrowthTooltip} />
         <Area dataKey="equity" name="Estimated equity" type="stepAfter" stroke="var(--rp-plot)" strokeWidth={2.3}
           fill={`url(#${fillId})`} isAnimationActive={false} dot={data.length === 1 ? { r: 4, fill: "var(--rp-plot)" } : false} />
         <Line dataKey="capital" name="Capital" type="stepAfter" stroke="var(--rp-capital)" strokeWidth={2}
           strokeDasharray="5 4" dot={data.length === 1 ? { r: 3, fill: "var(--rp-capital)" } : false} isAnimationActive={false} />
+        <ReportChartHover data={data} series={[{ key: "capital", color: "var(--rp-capital)" }, { key: "equity", color: "var(--rp-plot)" }]}
+          renderTooltip={point => <GrowthTooltip point={point} />} />
       </ComposedChart>
     </ResponsiveContainer>
   </div>;

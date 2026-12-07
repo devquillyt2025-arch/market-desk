@@ -17,8 +17,8 @@ function moveMonth(day: string, change: number): string {
   return new Date(Date.UTC(year, month - 1 + change, 1)).toISOString().slice(0, 10);
 }
 
-export default function PnlCalendarHeatmap({ dailyPnl, initialDay, today }: {
-  dailyPnl: Map<string, number>; initialDay: string; today: string;
+export default function PnlCalendarHeatmap({ dailyPnl, initialDay, minDate, today }: {
+  dailyPnl: Map<string, number>; initialDay: string; minDate: string; today: string;
 }) {
   const [selected, setSelected] = useState(initialDay);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -37,7 +37,7 @@ export default function PnlCalendarHeatmap({ dailyPnl, initialDay, today }: {
 
   function navigateMonth(change: number) {
     const next = moveMonth(selected, change);
-    if (next <= today) setSelected(next);
+    if (next <= today) setSelected(next < minDate ? minDate : next);
   }
 
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, day: string) {
@@ -45,7 +45,7 @@ export default function PnlCalendarHeatmap({ dailyPnl, initialDay, today }: {
     if (change === undefined) return;
     event.preventDefault();
     const next = addDays(day, change);
-    if (next > today) return;
+    if (next < minDate || next > today) return;
     setSelected(next);
     requestAnimationFrame(() => buttons.current.get(next)?.focus());
   }
@@ -53,7 +53,7 @@ export default function PnlCalendarHeatmap({ dailyPnl, initialDay, today }: {
   return <div className={styles.calendarLayout}>
     <div>
       <div className={styles.calendarNav}>
-        <button type="button" className={styles.calendarButton} onClick={() => navigateMonth(-1)} aria-label="Previous month">
+        <button type="button" className={styles.calendarButton} disabled={monthStart <= minDate} onClick={() => navigateMonth(-1)} aria-label="Previous month">
           <ChevronDownIcon className="size-4 rotate-90" />
         </button>
         <strong aria-live="polite">{monthFormat.format(monthDate)}</strong>
@@ -67,7 +67,7 @@ export default function PnlCalendarHeatmap({ dailyPnl, initialDay, today }: {
           const dayNumber = index - leading + 1;
           if (dayNumber < 1 || dayNumber > days) return <span key={index} aria-hidden="true" />;
           const day = `${month}-${String(dayNumber).padStart(2, "0")}`;
-          if (day > today) return <span key={day} aria-hidden="true">{dayNumber}</span>;
+          if (day < minDate || day > today) return <span key={day} aria-hidden="true">{dayNumber}</span>;
           const pnl = dailyPnl.get(day);
           const strength = maxPnl && pnl !== undefined ? 13 + Math.abs(pnl) / maxPnl * 21 : 0;
           return (

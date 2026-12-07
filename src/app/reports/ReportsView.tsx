@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import CustomRangePanel from "@/components/CustomRangePanel";
-import { AlertCircleIcon, BarChartIcon, CalendarIcon, ClockIcon, DownloadIcon, RefreshIcon } from "@/components/icons";
+import { AlertCircleIcon, BarChartIcon, CalendarIcon, ClockIcon, DownloadIcon, LockIcon, RefreshIcon } from "@/components/icons";
 import LoadingState from "@/components/LoadingState";
 import PnlCalendarHeatmap from "@/components/PnlCalendarHeatmap";
 import Select from "@/components/Select";
@@ -19,6 +19,7 @@ import {
 import { addDays, istDateString } from "@/lib/calculateStrategy";
 import { formatINR, formatINRExact, formatPct } from "@/lib/format";
 import { getCachedPayments, getPayments, subscribeToPaymentChanges, type Payment } from "@/lib/paymentStore";
+import { REPORT_START_DATE, clampReportStart } from "@/lib/reportDates";
 import { segmentsOfScope, UPSTOX_SUMMARY_SCOPE_LABELS, UPSTOX_SUMMARY_SCOPES, type UpstoxSummaryScope } from "@/lib/upstox/types";
 import { usePnlCharges, usePnlSession, useUpstoxReport } from "@/lib/useUpstoxReport";
 
@@ -42,6 +43,21 @@ type ChartPeriod = "report" | CumulativeRange;
 const todayISODate = () => istDateString(Date.now());
 const updateFormat = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const scopeLabel = (scope: UpstoxSummaryScope) => UPSTOX_SUMMARY_SCOPE_LABELS[scope];
+
+function formatRange({ from, to }: CustomRange, format = fullReportDate) {
+  return from === to ? format(to) : `${format(from)} – ${format(to)}`;
+}
+
+function DateRangeButtons({ label, range, customOpen, onSelect }: {
+  label: string; range: DateRange; customOpen: boolean; onSelect: (value: DateRange) => void;
+}) {
+  return <div className={styles.segments} role="group" aria-label={label}>
+    {DATE_RANGES.map(value => <button key={value} type="button" aria-pressed={range === value}
+      aria-haspopup={value === "custom" ? "dialog" : undefined}
+      aria-expanded={value === "custom" ? customOpen : undefined}
+      onClick={() => onSelect(value)}>{DATE_RANGE_LABELS[value]}</button>)}
+  </div>;
+}
 
 function saveCsv(csv: string, filename: string) {
   const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8;" }));
@@ -78,13 +94,16 @@ export default function ReportsView() {
   const report = useUpstoxReport();
   const [scope, setScope] = useState<UpstoxSummaryScope>("ALL");
   const [range, setRange] = useState<DateRange>("30d");
-  const [custom, setCustom] = useState<CustomRange>({ from: "", to: "" });
-  const [customOpen, setCustomOpen] = useState(false);
+  const [custom, setCustom] = useState<CustomRange>();
+  const [growthRange, setGrowthRange] = useState<DateRange>("all");
+  const [growthCustom, setGrowthCustom] = useState<CustomRange>();
+  const [customTarget, setCustomTarget] = useState<"report" | "growth" | null>(null);
   const [period, setPeriod] = useState<ChartPeriod>("report");
   const [breakdown, setBreakdown] = useState<keyof typeof BREAKDOWNS>("Instrument");
   const [trendMode, setTrendMode] = useState<ValueMode>("amount");
   const [breakdownMode, setBreakdownMode] = useState<ValueMode>("amount");
-  const [payments, setPayments] = useState<Payment[] | null>(getCachedPayments);
+  const [payments, setPayments] = useState<Payment[] | null>(() =>
+    getCachedPayments()?.filter(payment => payment.entry_date >= REPORT_START_DATE) ?? null);
   const [paymentsFailed, setPaymentsFailed] = useState(false);
   const today = todayISODate();
 
@@ -92,7 +111,7 @@ export default function ReportsView() {
     let mounted = true;
     async function load() {
       try {
-        const data = await getPayments();
+        const data = await getPayments(REPORT_START_DATE);
         if (mounted) { setPayments(data); setPaymentsFailed(false); }
       } catch {
         if (mounted) setPaymentsFailed(true);
@@ -108,10 +127,11 @@ export default function ReportsView() {
     return report.trades?.filter(trade => segments.includes(trade.segment)) ?? null;
   }, [report.trades, scope]);
   const span = useMemo(() => reportWindow(range, custom, new Date(`${today}T12:00:00`)), [range, custom, today]);
+  const growthSpan = useMemo(() => reportWindow(growthRange, growthCustom, new Date(`${today}T12:00:00`)), [growthRange, growthCustom, today]);
   const rangeValid = span.from <= span.to;
-  const dateLabel = rangeValid ? (span.from === span.to ? fullReportDate(span.to) : `${fullReportDate(span.from)} – ${fullReportDate(span.to)}`) : "";
+  const dateLabel = rangeValid ? formatRange(span) : "";
   const compactDates = rangeValid && span.from.slice(0, 4) === span.to.slice(0, 4)
-    ? (span.from === span.to ? shortReportDate(span.to) : `${shortReportDate(span.from)} – ${shortReportDate(span.to)}`) : dateLabel;
+    ? formatRange(span, shortReportDate) : dateLabel;
   const filtered = useMemo(() => {
     if (!scoped || !rangeValid) return null;
     return scoped.filter(trade => trade.closing_date >= span.from && trade.closing_date <= span.to);
@@ -134,14 +154,11 @@ export default function ReportsView() {
   const categories = useMemo(() => BREAKDOWNS[breakdown](filtered ?? []), [breakdown, filtered]);
 
   const trend = useMemo(() => {
-    const fixed = period !== "report" && period !== "all";
-    const start = fixed ? addDays(today, -DAYS[period]) : span.from;
+    const start = period === "report" ? span.from : period === "all" ? REPORT_START_DATE : clampReportStart(addDays(today, -DAYS[period]));
     const end = period === "report" ? span.to : today;
-    const trades = period === "report" ? filtered ?? [] : (scoped ?? []).filter(t => (!fixed || t.closing_date >= start) && t.closing_date <= end);
-    const points = computeCumulativeSeries(trades);
-    const fullHistory = period === "all" || (period === "report" && range === "all");
-    return { points, from: fullHistory && points.length ? points[0].date : start, to: end };
-  }, [period, range, span.from, span.to, today, filtered, scoped]);
+    const trades = period === "report" ? filtered ?? [] : (scoped ?? []).filter(t => t.closing_date >= start && t.closing_date <= end);
+    return { points: computeCumulativeSeries(trades), from: start, to: end };
+  }, [period, span.from, span.to, today, filtered, scoped]);
   const chartMode = capital > 0 ? trendMode : "amount";
   const chartGross = trend.points.at(-1)?.cumulativePnl;
   const chartValue = chartGross === undefined ? null : chartMode === "percent" ? computeReturnPct(chartGross, capital) : chartGross;
@@ -149,8 +166,26 @@ export default function ReportsView() {
   const flat = (summary?.totalTrades ?? 0) - wins - losses;
 
   function pickRange(value: DateRange) {
-    if (value === "custom") setCustomOpen(true);
-    else setRange(value);
+    if (value === "custom") setCustomTarget("report");
+    else {
+      setRange(value);
+      setPeriod("report");
+    }
+  }
+  function pickGrowthRange(value: DateRange) {
+    if (value === "custom") setCustomTarget("growth");
+    else setGrowthRange(value);
+  }
+  function applyCustomRange(value: CustomRange) {
+    if (customTarget === "growth") {
+      setGrowthCustom(value);
+      setGrowthRange("custom");
+    } else {
+      setCustom(value);
+      setRange("custom");
+      setPeriod("report");
+    }
+    setCustomTarget(null);
   }
   function exportCsv() {
     if (!filtered?.length) return;
@@ -192,12 +227,7 @@ export default function ReportsView() {
         <div className={styles.filterRow}>
           <div className={styles.filterControls}>
             <span className={`${styles.filterLabel} ${styles.filterLabelRange}`}>Date range</span>
-            <div className={styles.segments} role="group" aria-label="Report date range">
-              {DATE_RANGES.map(value => <button key={value} type="button" aria-pressed={range === value}
-                aria-haspopup={value === "custom" ? "dialog" : undefined}
-                aria-expanded={value === "custom" ? customOpen : undefined}
-                onClick={() => pickRange(value)}>{DATE_RANGE_LABELS[value]}</button>)}
-            </div>
+            <DateRangeButtons label="Report date range" range={range} customOpen={customTarget === "report"} onSelect={pickRange} />
             <div className={styles.scope}>
               <label htmlFor="report-scope" className={styles.filterLabel}>Segment</label>
               <Select id="report-scope" value={scope} options={SCOPE_OPTIONS} onChange={setScope} triggerClassName={styles.selectTrigger} />
@@ -207,10 +237,12 @@ export default function ReportsView() {
             <span className={styles.datesFull}>{dateLabel}</span><span className={styles.datesCompact}>{compactDates}</span>
           </span>}
         </div>
+        <span className={styles.filterDates}><LockIcon className="size-3.5 shrink-0" />History starts {fullReportDate(REPORT_START_DATE)}</span>
       </div>
       <AnimatePresence>
-        {customOpen && <CustomRangePanel initial={custom} today={today} onCancel={() => setCustomOpen(false)}
-          onApply={value => { setCustom(value); setRange("custom"); setPeriod("report"); setCustomOpen(false); }} />}
+        {customTarget && <CustomRangePanel key={customTarget}
+          initial={customTarget === "growth" ? growthCustom ?? growthSpan : custom ?? { from: REPORT_START_DATE, to: today }}
+          minDate={REPORT_START_DATE} today={today} onCancel={() => setCustomTarget(null)} onApply={applyCustomRange} />}
       </AnimatePresence>
 
       {report.loading && <LoadingState className="h-40" label="Loading your Upstox report…" />}
@@ -256,23 +288,28 @@ export default function ReportsView() {
             <BreakdownChart data={categories} mode={breakdownMode} />
           </section>
           <section className={styles.panel} aria-labelledby="report-growth">
-            <header className={styles.panelHead}><div><h2 id="report-growth">Account Growth</h2>
-              <p className={styles.panelNote}>Full history · Capital and filed gross P&L</p></div></header>
-            {growth.length ? <>
+            <header className={styles.panelHead}>
+              <div><h2 id="report-growth">Account Growth</h2><p className={styles.panelNote}>{formatRange(growthSpan)}</p></div>
+              <div className={styles.chartTools}>
+                <DateRangeButtons label="Account Growth date range" range={growthRange} customOpen={customTarget === "growth"} onSelect={pickGrowthRange} />
+              </div>
+            </header>
+            {growth.length > 0 && (
               <div className={styles.legend}>
                 <span><i className={`${styles.key} ${styles.keyCapital}`} /> Capital</span>
                 <span><i className={styles.key} /> Estimated equity</span>
               </div>
-              <GrowthChart points={growth} />
-            </> : paymentsFailed ? <EmptyChart>Payment data is unavailable.</EmptyChart>
+            )}
+            {paymentsFailed && !growth.length ? <EmptyChart>Payment data is unavailable.</EmptyChart>
               : payments === null ? <EmptyChart>Loading payment history…</EmptyChart>
-              : <GrowthChart points={growth} />}
+              : <GrowthChart points={growth} range={growthSpan} />}
           </section>
         </div>
         <section className={styles.panel} aria-labelledby="report-calendar">
           <header className={styles.panelHead}><div><h2 id="report-calendar">Daily P&L Calendar</h2>
             <p className={styles.panelNote}>Full history · Select a day to see its filed gross P&L</p></div></header>
-          <PnlCalendarHeatmap key={`${scope}|${initialCalendarDay.slice(0, 7)}`} dailyPnl={daily} initialDay={initialCalendarDay} today={today} />
+          <PnlCalendarHeatmap key={`${scope}|${initialCalendarDay.slice(0, 7)}`} dailyPnl={daily} initialDay={initialCalendarDay}
+            minDate={REPORT_START_DATE} today={today} />
         </section>
       </>}
     </div>

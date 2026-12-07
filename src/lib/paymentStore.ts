@@ -33,15 +33,17 @@ export function getCachedPayments(): Payment[] | null {
   return cachedPayments;
 }
 
-export async function getPayments(): Promise<Payment[]> {
-  const { data, error } = await supabase
+export async function getPayments(from?: string): Promise<Payment[]> {
+  const query = supabase
     .from("payments")
     .select("*")
     .order("entry_date", { ascending: false })
     .order("created_at", { ascending: false });
+  const { data, error } = await (from ? query.gte("entry_date", from) : query);
   if (error) throw error;
-  cachedPayments = data ?? [];
-  return cachedPayments;
+  const payments = data ?? [];
+  if (!from) cachedPayments = payments;
+  return payments;
 }
 
 function describePayment(input: Pick<AddPaymentInput, "details" | "type" | "payoutAmount">): string {

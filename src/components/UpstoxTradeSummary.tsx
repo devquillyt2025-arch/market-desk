@@ -10,7 +10,7 @@ import Modal from "@/components/Modal";
 import type { ReportSummary } from "@/lib/calculateReports";
 import { formatINRExact } from "@/lib/format";
 import type { PnlChargesState } from "@/lib/useUpstoxReport";
-import { UPSTOX_SUMMARY_SCOPE_LABELS, type UpstoxChargesBreakdown, type UpstoxSummaryScope } from "@/lib/upstox/types";
+import { segmentsOfScope, UPSTOX_SUMMARY_SCOPE_LABELS, type UpstoxChargesBreakdown, type UpstoxSummaryScope } from "@/lib/upstox/types";
 
 const CHARGE_LINES: [keyof UpstoxChargesBreakdown, string][] = [
   ["brokerage", "Brokerage"], ["gst", "GST"], ["stt", "Securities transaction tax"], ["stampDuty", "Stamp duty"],
@@ -26,6 +26,8 @@ function SummaryRow({ label, value, color = 0, net }: { label: ReactNode; value:
 function ChargesDialog({ charges, scope, caption, onClose }: {
   charges: UpstoxChargesBreakdown; scope: UpstoxSummaryScope; caption: string; onClose: () => void;
 }) {
+  const includesCommodities = segmentsOfScope(scope).includes("COM");
+  const taxLabel = scope === "COM" ? "Commodities transaction tax" : "Securities and commodities tax";
   return <Modal onClose={onClose} ariaLabelledBy="charges-dialog-title" className={styles.reportModal}>
     <header className={styles.modalHead}>
       <div><h2 id="charges-dialog-title">Charges and Breakdown</h2><p className={styles.panelNote}>{caption}</p></div>
@@ -34,7 +36,7 @@ function ChargesDialog({ charges, scope, caption, onClose }: {
     <div className={styles.modalBody}>
       <dl className={styles.resultRows}>
         {CHARGE_LINES.map(([key, label], i) => i < 5 || charges[key] !== 0 ? <SummaryRow key={key}
-          label={key !== "stt" ? label : scope === "COM" ? "Commodities transaction tax" : scope === "ALL" ? "Securities and commodities tax" : label}
+          label={key === "stt" && includesCommodities ? taxLabel : label}
           value={formatINRExact(charges[key])} /> : null)}
       </dl>
       <dl className={styles.modalTotal}><SummaryRow label="Total charges" value={formatINRExact(charges.total)} net /></dl>
@@ -60,7 +62,7 @@ export default function UpstoxTradeSummary({ scope, from, to, summary, buyValue,
         <p className={styles.panelNote}>Filed closes · {scopeName}</p>
       </div></header>
       {summary.totalTrades === 0 && !total ? <div className={styles.emptyChart}>
-        <p>No {scopeName} trades closed on Upstox in this range.</p>
+        <p>{scope === "ALL" ? "No trades closed on Upstox in this range." : `No ${scopeName} trades closed on Upstox in this range.`}</p>
       </div> : <>
         <dl className={styles.resultRows}>
           <SummaryRow label="Gross P&L" value={formatINRExact(summary.totalPnl)} color={summary.totalPnl} />

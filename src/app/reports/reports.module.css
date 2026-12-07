@@ -219,11 +219,12 @@
 .chartHeadline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 11px; margin: 10px 0 3px; }
 .chartHeadline strong { font: 640 clamp(1.16rem, 2.2vw, 1.7rem)/1.1 var(--rp-mono); letter-spacing: -.055em; }
 .chartHeadline span { color: var(--rp-muted); font-size: .72rem; }
-.trendPlot, .growthPlot { width: 100%; min-width: 0; height: clamp(222px, 23vw, 305px); overflow: clip; }
+.trendPlot, .growthPlot { width: 100%; min-width: 0; height: clamp(222px, 23vw, 305px); overflow: clip; touch-action: pan-y pinch-zoom; }
 .growthPlot { height: clamp(230px, 24vw, 312px); }
 .emptyChart { display: grid; place-content: center; justify-items: center; text-align: center; padding: 12px; gap: 8px; min-height: 155px; color: var(--rp-muted); font-size: .81rem; }
 .emptyChart svg { color: var(--rp-accent); }
 .overview .emptyChart { min-height: 218px; }
+.hoverTooltip { position: absolute; top: 0; width: max-content; max-width: 100%; }
 .tooltip { display: grid; gap: 5px; padding: 9px 11px; border: 1px solid var(--rp-edge); border-radius: 10px; background: var(--rp-surface); color: var(--rp-ink); box-shadow: 0 8px 22px #1214292b; font-size: .72rem; }
 .tooltip > span, .tooltip small, .tooltip div span { color: var(--rp-muted); }
 .tooltip div { display: flex; justify-content: space-between; gap: 12px; }

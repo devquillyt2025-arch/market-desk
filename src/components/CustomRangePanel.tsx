@@ -20,8 +20,8 @@ function startOfMonth(date: string, offset = 0): string {
   return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10);
 }
 
-export default function CustomRangePanel({ initial, today, onApply, onCancel }: {
-  initial: CustomRange; today: string; onApply: (range: CustomRange) => void; onCancel: () => void;
+export default function CustomRangePanel({ initial, minDate, today, onApply, onCancel }: {
+  initial: CustomRange; minDate: string; today: string; onApply: (range: CustomRange) => void; onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
   const [editing, setEditing] = useState<keyof CustomRange>("from");
@@ -32,7 +32,7 @@ export default function CustomRangePanel({ initial, today, onApply, onCancel }: 
   const lastDay = addDays(startOfMonth(start, 1), -1);
   const daysInMonth = Number(lastDay.slice(-2));
   const slots = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
-  const ready = draft.from !== "" && draft.to !== "" && draft.from <= draft.to && draft.to <= today;
+  const ready = draft.from >= minDate && draft.from <= draft.to && draft.to <= today;
 
   function edit(field: keyof CustomRange) {
     setEditing(field);
@@ -55,7 +55,7 @@ export default function CustomRangePanel({ initial, today, onApply, onCancel }: 
     if (offset === undefined) return;
     event.preventDefault();
     const next = addDays(date, offset);
-    if (next > today) return;
+    if (next < minDate || next > today) return;
     setActiveDay(next);
     requestAnimationFrame(() => days.current.get(next)?.focus({ preventScroll: true }));
   }
@@ -77,7 +77,11 @@ export default function CustomRangePanel({ initial, today, onApply, onCancel }: 
             ))}
           </div>
           <div className={styles.calendarNav}>
-            <button type="button" className={styles.calendarButton} onClick={() => setActiveDay(startOfMonth(start, -1))} aria-label="Previous month">
+            <button type="button" className={styles.calendarButton} disabled={start <= minDate} aria-label="Previous month"
+              onClick={() => {
+                const previous = startOfMonth(start, -1);
+                setActiveDay(previous < minDate ? minDate : previous);
+              }}>
               <ChevronDownIcon className="size-4 rotate-90" />
             </button>
             <strong aria-live="polite">{monthLabel.format(dateAt(start))}</strong>
@@ -94,7 +98,7 @@ export default function CustomRangePanel({ initial, today, onApply, onCancel }: 
               return <button type="button" key={day} ref={node => {
                 if (node) days.current.set(day, node);
                 else days.current.delete(day);
-              }} className={styles.rangeDay} disabled={day > today}
+              }} className={styles.rangeDay} disabled={day < minDate || day > today}
                 aria-label={fullReportDate(day)} aria-current={day === today ? "date" : undefined}
                 aria-pressed={endpoint} data-in-range={ready && day > draft.from && day < draft.to ? true : undefined}
                 tabIndex={day === activeDay ? 0 : -1} onClick={() => selectDate(day)} onKeyDown={event => moveDay(event, day)}>

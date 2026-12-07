@@ -321,18 +321,30 @@ export const UPSTOX_PNL_SEGMENT_LABELS: Record<UpstoxPnlSegment, string> = {
  */
 export const JOURNAL_PNL_SEGMENTS = ["FO", "COM"] as const satisfies readonly UpstoxPnlSegment[];
 
-/**
- * What Reports can be pointed at: one report segment, or "ALL" - F&O and MCX added together, the derivatives a trader of
- * this app follows. Equity is its own segment, off by default.
- */
-export const UPSTOX_SUMMARY_SCOPES = ["ALL", ...UPSTOX_PNL_SEGMENTS] as const;
-export type UpstoxSummaryScope = (typeof UPSTOX_SUMMARY_SCOPES)[number];
+const SUMMARY_SCOPE_SEGMENTS = {
+  ALL: UPSTOX_PNL_SEGMENTS,
+  FO: ["FO"],
+  COM: ["COM"],
+  EQ: ["EQ"],
+  DERIVATIVES: JOURNAL_PNL_SEGMENTS,
+  FO_EQ: ["FO", "EQ"],
+  COM_EQ: ["COM", "EQ"],
+} as const satisfies Record<string, readonly UpstoxPnlSegment[]>;
 
-export const UPSTOX_SUMMARY_SCOPE_LABELS: Record<UpstoxSummaryScope, string> = { ALL: "F&O + MCX", ...UPSTOX_PNL_SEGMENT_LABELS };
+export type UpstoxSummaryScope = keyof typeof SUMMARY_SCOPE_SEGMENTS;
+export const UPSTOX_SUMMARY_SCOPES = Object.keys(SUMMARY_SCOPE_SEGMENTS) as UpstoxSummaryScope[];
+
+export const UPSTOX_SUMMARY_SCOPE_LABELS: Record<UpstoxSummaryScope, string> = {
+  ALL: "All segments",
+  ...UPSTOX_PNL_SEGMENT_LABELS,
+  DERIVATIVES: "F&O + MCX",
+  FO_EQ: "F&O + Equity",
+  COM_EQ: "MCX + Equity",
+};
 
 /** The report segments a scope covers. */
 export function segmentsOfScope(scope: UpstoxSummaryScope): readonly UpstoxPnlSegment[] {
-  return scope === "ALL" ? JOURNAL_PNL_SEGMENTS : [scope];
+  return SUMMARY_SCOPE_SEGMENTS[scope];
 }
 
 /** Upstox's own charges for a period, as /api/upstox/pnl-report and pnl-charges return them. */
@@ -381,9 +393,9 @@ export type UpstoxReportTrade = {
   created_at: string;
 };
 
-/** Every row of the last three financial years' reports, all segments - what /api/upstox/pnl-trades returns. */
+/** Filed trades across all report segments, as returned by /api/upstox/pnl-trades. */
 export type UpstoxPnlTradesSuccess = {
-  /** yyyy-mm-dd - the first day covered (the start of the earliest financial year read). */
+  /** yyyy-mm-dd - the first day covered. */
   from: string;
   trades: UpstoxReportTrade[];
   /** ms since epoch. */
