@@ -1,0 +1,41 @@
+[
+  {
+    "name": "NIFTY",
+    "checks": "chronology, real-volume fills, no overlaps, no overnight, 3R targets passed",
+    "testSessions": 15,
+    "meanDailyNet": -3653.2484502533803,
+    "bootstrap95MeanDailyNet": [
+      -4733.128484826736,
+      -2359.7036025067423
+    ],
+    "testNetWithoutBestDay": -57120.889969400516,
+    "gross": -19922.50000000071,
+    "fees": 34876.2267538,
+    "net": -54798.72675380072,
+    "medianRiskPerLot": 3341.0000000000946,
+    "exitReasons": {
+      "time-or-color": 30,
+      "stop": 4
+    }
+  },
+  {
+    "name": "NATURALGAS",
+    "checks": "chronology, real-volume fills, no overlaps, no overnight, 3R targets passed",
+    "testSessions": 15,
+    "meanDailyNet": 1555.041230999934,
+    "bootstrap95MeanDailyNet": [
+      -677.8179126667121,
+      4343.311471999928
+    ],
+    "testNetWithoutBestDay": 8903.452609999109,
+    "gross": 29374.999999999007,
+    "fees": 6049.3815349999995,
+    "net": 23325.618464999006,
+    "medianRiskPerLot": 1749.9999999999716,
+    "exitReasons": {
+      "stop": 10,
+      "time-or-color": 25,
+      "target": 7
+    }
+  }
+]

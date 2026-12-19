@@ -307,9 +307,9 @@ export default function ReportsView() {
         </div>
         <section className={styles.panel} aria-labelledby="report-calendar">
           <header className={styles.panelHead}><div><h2 id="report-calendar">Daily P&L Calendar</h2>
-            <p className={styles.panelNote}>Full history · Select a day to see its filed gross P&L</p></div></header>
+            <p className={styles.panelNote}>Full history · Hover over or select a day to see gross and net P&L</p></div></header>
           <PnlCalendarHeatmap key={`${scope}|${initialCalendarDay.slice(0, 7)}`} dailyPnl={daily} initialDay={initialCalendarDay}
-            minDate={REPORT_START_DATE} today={today} />
+            minDate={REPORT_START_DATE} today={today} scope={scope} reportFetchedAt={report.fetchedAt} />
         </section>
       </>}
     </div>

@@ -1,0 +1,388 @@
+{
+  "split": "2026-11-30",
+  "selected": {
+    "kind": "flip",
+    "rr": 3
+  },
+  "selection": "best worst-market training mean R (minimum 15 trades each)",
+  "training": [
+    {
+      "config": {
+        "kind": "flip",
+        "rr": 2
+      },
+      "markets": [
+        {
+          "name": "NIFTY",
+          "trades": 84,
+          "days": 36,
+          "winPct": 35.714285714285715,
+          "net": -37090.62210980118,
+          "profitFactor": 0.7230185043651384,
+          "maxDrawdown": 52969.235495600755,
+          "meanR": -0.15559645527284416
+        },
+        {
+          "name": "NATURALGAS",
+          "trades": 71,
+          "days": 31,
+          "winPct": 36.61971830985915,
+          "net": 4086.541489998408,
+          "profitFactor": 1.0728927080094777,
+          "maxDrawdown": 11911.718115000484,
+          "meanR": 0.021541194758983313
+        }
+      ]
+    },
+    {
+      "config": {
+        "kind": "flip",
+        "rr": 3
+      },
+      "markets": [
+        {
+          "name": "NIFTY",
+          "trades": 84,
+          "days": 36,
+          "winPct": 35.714285714285715,
+          "net": -36290.54897880053,
+          "profitFactor": 0.7252340255254697,
+          "maxDrawdown": 50718.93554240038,
+          "meanR": -0.1528790846414714
+        },
+        {
+          "name": "NATURALGAS",
+          "trades": 69,
+          "days": 31,
+          "winPct": 36.231884057971016,
+          "net": -629.5666300013092,
+          "profitFactor": 0.9881589366199444,
+          "maxDrawdown": 23643.22419000078,
+          "meanR": -0.023860838942373407
+        }
+      ]
+    },
+    {
+      "config": {
+        "kind": "trend",
+        "rr": 2
+      },
+      "markets": [
+        {
+          "name": "NIFTY",
+          "trades": 0,
+          "days": 0,
+          "winPct": 0,
+          "net": 0,
+          "profitFactor": null,
+          "maxDrawdown": 0,
+          "meanR": 0
+        },
+        {
+          "name": "NATURALGAS",
+          "trades": 2,
+          "days": 1,
+          "winPct": 50,
+          "net": 463.09759999988614,
+          "profitFactor": 1.2446228750396469,
+          "maxDrawdown": 1893.1083200000428,
+          "meanR": 0.06780901541121959
+        }
+      ]
+    },
+    {
+      "config": {
+        "kind": "trend",
+        "rr": 3
+      },
+      "markets": [
+        {
+          "name": "NIFTY",
+          "trades": 0,
+          "days": 0,
+          "winPct": 0,
+          "net": 0,
+          "profitFactor": null,
+          "maxDrawdown": 0,
+          "meanR": 0
+        },
+        {
+          "name": "NATURALGAS",
+          "trades": 2,
+          "days": 1,
+          "winPct": 50,
+          "net": 463.09759999988614,
+          "profitFactor": 1.2446228750396469,
+          "maxDrawdown": 1893.1083200000428,
+          "meanR": 0.06780901541121959
+        }
+      ]
+    },
+    {
+      "config": {
+        "kind": "pullback",
+        "rr": 2
+      },
+      "markets": [
+        {
+          "name": "NIFTY",
+          "trades": 0,
+          "days": 0,
+          "winPct": 0,
+          "net": 0,
+          "profitFactor": null,
+          "maxDrawdown": 0,
+          "meanR": 0
+        },
+        {
+          "name": "NATURALGAS",
+          "trades": 0,
+          "days": 0,
+          "winPct": 0,
+          "net": 0,
+          "profitFactor": null,
+          "maxDrawdown": 0,
+          "meanR": 0
+        }
+      ]
+    },
+    {
+      "config": {
+        "kind": "pullback",
+        "rr": 3
+      },
+      "markets": [
+        {
+          "name": "NIFTY",
+          "trades": 0,
+          "days": 0,
+          "winPct": 0,
+          "net": 0,
+          "profitFactor": null,
+          "maxDrawdown": 0,
+          "meanR": 0
+        },
+        {
+          "name": "NATURALGAS",
+          "trades": 0,
+          "days": 0,
+          "winPct": 0,
+          "net": 0,
+          "profitFactor": null,
+          "maxDrawdown": 0,
+          "meanR": 0
+        }
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "name": "NIFTY",
+      "trades": 34,
+      "days": 15,
+      "winPct": 14.705882352941176,
+      "net": -54798.72675380072,
+      "profitFactor": 0.23236312431645517,
+      "maxDrawdown": 57664.61752120082,
+      "meanR": -0.49653583620693675,
+      "doubleSlippage": {
+        "trades": 34,
+        "days": 15,
+        "winPct": 14.705882352941176,
+        "net": -58957.69148580071,
+        "profitFactor": 0.21279937802142196,
+        "maxDrawdown": 61693.6134532008,
+        "meanR": -0.5332583241067574
+      }
+    },
+    {
+      "name": "NATURALGAS",
+      "trades": 42,
+      "days": 15,
+      "winPct": 42.857142857142854,
+      "net": 23325.618464999006,
+      "profitFactor": 1.735815463302231,
+      "maxDrawdown": 7981.509760000242,
+      "meanR": 0.23197237207368193,
+      "doubleSlippage": {
+        "trades": 41,
+        "days": 15,
+        "winPct": 43.90243902439025,
+        "net": 18968.03122500097,
+        "profitFactor": 1.533425119452468,
+        "maxDrawdown": 9760.84363999973,
+        "meanR": 0.18566837123832924
+      }
+    }
+  ],
+  "candidateHoldout": [
+    {
+      "name": "NIFTY",
+      "config": {
+        "kind": "flip",
+        "rr": 2
+      },
+      "trades": 34,
+      "days": 15,
+      "winPct": 14.705882352941176,
+      "net": -54836.89155060062,
+      "profitFactor": 0.235370440122295,
+      "maxDrawdown": 57702.78231800072,
+      "meanR": -0.4920308207950953
+    },
+    {
+      "name": "NIFTY",
+      "config": {
+        "kind": "flip",
+        "rr": 3
+      },
+      "trades": 34,
+      "days": 15,
+      "winPct": 14.705882352941176,
+      "net": -54798.72675380072,
+      "profitFactor": 0.23236312431645517,
+      "maxDrawdown": 57664.61752120082,
+      "meanR": -0.49653583620693675
+    },
+    {
+      "name": "NIFTY",
+      "config": {
+        "kind": "trend",
+        "rr": 2
+      },
+      "trades": 0,
+      "days": 0,
+      "winPct": 0,
+      "net": 0,
+      "profitFactor": null,
+      "maxDrawdown": 0,
+      "meanR": 0
+    },
+    {
+      "name": "NIFTY",
+      "config": {
+        "kind": "trend",
+        "rr": 3
+      },
+      "trades": 0,
+      "days": 0,
+      "winPct": 0,
+      "net": 0,
+      "profitFactor": null,
+      "maxDrawdown": 0,
+      "meanR": 0
+    },
+    {
+      "name": "NIFTY",
+      "config": {
+        "kind": "pullback",
+        "rr": 2
+      },
+      "trades": 0,
+      "days": 0,
+      "winPct": 0,
+      "net": 0,
+      "profitFactor": null,
+      "maxDrawdown": 0,
+      "meanR": 0
+    },
+    {
+      "name": "NIFTY",
+      "config": {
+        "kind": "pullback",
+        "rr": 3
+      },
+      "trades": 0,
+      "days": 0,
+      "winPct": 0,
+      "net": 0,
+      "profitFactor": null,
+      "maxDrawdown": 0,
+      "meanR": 0
+    },
+    {
+      "name": "NATURALGAS",
+      "config": {
+        "kind": "flip",
+        "rr": 2
+      },
+      "trades": 42,
+      "days": 15,
+      "winPct": 42.857142857142854,
+      "net": 11073.873504998994,
+      "profitFactor": 1.333466835468223,
+      "maxDrawdown": 7981.509760000241,
+      "meanR": 0.09532430240146922
+    },
+    {
+      "name": "NATURALGAS",
+      "config": {
+        "kind": "flip",
+        "rr": 3
+      },
+      "trades": 42,
+      "days": 15,
+      "winPct": 42.857142857142854,
+      "net": 23325.618464999006,
+      "profitFactor": 1.735815463302231,
+      "maxDrawdown": 7981.509760000242,
+      "meanR": 0.23197237207368193
+    },
+    {
+      "name": "NATURALGAS",
+      "config": {
+        "kind": "trend",
+        "rr": 2
+      },
+      "trades": 9,
+      "days": 8,
+      "winPct": 33.333333333333336,
+      "net": 3322.660674999775,
+      "profitFactor": 1.2829110689062424,
+      "maxDrawdown": 6707.686775000113,
+      "meanR": 0.09650195492768862
+    },
+    {
+      "name": "NATURALGAS",
+      "config": {
+        "kind": "trend",
+        "rr": 3
+      },
+      "trades": 9,
+      "days": 8,
+      "winPct": 33.333333333333336,
+      "net": -2552.6093400001396,
+      "profitFactor": 0.7826556764242723,
+      "maxDrawdown": 9125.824470000098,
+      "meanR": -0.1110796015430904
+    },
+    {
+      "name": "NATURALGAS",
+      "config": {
+        "kind": "pullback",
+        "rr": 2
+      },
+      "trades": 1,
+      "days": 1,
+      "winPct": 100,
+      "net": 5981.071664999972,
+      "profitFactor": null,
+      "maxDrawdown": 0,
+      "meanR": 1.329127036666652
+    },
+    {
+      "name": "NATURALGAS",
+      "config": {
+        "kind": "pullback",
+        "rr": 3
+      },
+      "trades": 1,
+      "days": 1,
+      "winPct": 100,
+      "net": 5981.071664999972,
+      "profitFactor": null,
+      "maxDrawdown": 0,
+      "meanR": 1.329127036666652
+    }
+  ]
+}
