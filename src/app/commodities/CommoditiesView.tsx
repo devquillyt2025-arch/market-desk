@@ -208,7 +208,6 @@ export default function CommoditiesView() {
       />
 
       <motion.div
-        key={tab}
         role="tabpanel"
         id={panelId(tab)}
         aria-labelledby={tabId(tab)}

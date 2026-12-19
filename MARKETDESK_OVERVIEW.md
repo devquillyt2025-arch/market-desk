@@ -1,6 +1,6 @@
 # MarketDesk overview
 
-MarketDesk is an Indian markets workspace for tracking prices and positions, planning trades, recording executions, and reviewing P&L. This overview reflects the working tree on **8 December 2026**.
+MarketDesk is an Indian markets workspace for tracking prices and positions, planning trades, recording executions, and reviewing P&L. This overview reflects the working tree on **19 December 2026**.
 
 ## Where to start
 
@@ -30,7 +30,7 @@ Page views live under `src/app/`. The last column gives the first source files t
 | `/settings` | Upstox access token and device preferences for navigation and the market ticker. | `settings/SettingsView.tsx`, `src/lib/upstoxConfigStore.ts`, `src/lib/navPrefs.ts`, `src/lib/tickerPrefs.ts` |
 | `/lock` | PIN unlock and redirect back to the requested page. | `lock/actions.ts`, `src/lib/pinAuth.ts`, `src/proxy.ts` |
 
-The app shell is in `src/app/layout.tsx`. Shared styles are in `src/app/globals.css`, with local CSS modules for the larger desks. `src/lib/navPages.ts` defines navigation. Desktop gets six primary slots, mobile gets four, and the remaining pages live under More. Share `/commodities?desk=natural-gas` or `/commodities?desk=planner` to carry the subtab through the PIN redirect.
+The app shell is in `src/app/layout.tsx`. Shared styles are in `src/app/globals.css`, with local CSS modules for the larger desks. `src/app/error.tsx` catches page crashes, records the path and stack in Activity Logs, and offers a full reload if retrying cannot repair the page. `src/lib/navPages.ts` defines navigation. Desktop gets six primary slots, mobile gets four, and the remaining pages live under More. Share `/commodities?desk=natural-gas` or `/commodities?desk=planner` to carry the subtab through the PIN redirect.
 
 ## Data and API map
 
@@ -61,6 +61,7 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/test-regi
 
 ## Recent changes
 
+- **Page errors** on the deployed app have repeatedly logged browser DOM `insertBefore` and `removeChild` exceptions, including while switching Commodities tabs; the precise source is still unconfirmed. The Commodities panel now stays mounted across tab switches. The page error boundary logs the route and stack and offers Reload page so the next occurrence can be diagnosed.
 - **Trade Entries** now imports supported MCX futures as well as options and offers an **MCX Commodities** filter. Matching prioritizes known expiries and looks only at candidates with the same instrument, lot count, strike, and option type. The database assigns IDs for new rows so JSON import and Upstox sync work on local HTTP.
 - **Natural Gas and Trade Plan** share the selected MCX contract and use dedicated desk layouts. The gap waits for a post-close NYMEX quote, refreshes provisional close references, controls retries for stale history, and discards old cached answers on remount. The desk and tab preview share the rounded gap calculation.
 - **Live Portfolio** uses broker-supplied MCX averages when available and preserves an existing open row when its average is missing. Manual and scheduled syncs share one in-flight operation per view. Hidden tabs pause scheduled position and Strategy polling. Shared Upstox GET requests have timeouts.
